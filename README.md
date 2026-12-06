@@ -7,3 +7,4 @@ design the target topology, and shows the gaps. Read-only.
   and why: [docs/ACCESS.md](docs/ACCESS.md). Prior art: [docs/LANDSCAPE.md](docs/LANDSCAPE.md).
 - **Repo:** https://github.com/alexcfer2/project-scavenger (public).
 - **Runs as:** one Docker container (e.g. in a Proxmox LXC); see [deploy/](deploy/). Not runnable yet.
+- **Licence:** [AGPL-3.0](LICENSE). Contributions with DCO sign-off: [CONTRIBUTING.md](CONTRIBUTING.md).

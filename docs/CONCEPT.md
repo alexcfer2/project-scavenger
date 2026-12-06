@@ -1,6 +1,6 @@
 # Scavenger — concept v0.2 (draft, 2026-12-06)
 
-Status: **concept**, founder decisions D1–D7 recorded (section 8). Open: D8–D10.
+Status: **concept**, decisions D1–D9 recorded (section 8). Next: Phase 0 ([STACK-DECISION.md](STACK-DECISION.md) §4).
 
 ## 1. What it is
 
@@ -99,6 +99,6 @@ After MVP: router/SNMP/Docker/HA collectors, VLAN probes, notifications, NetBox 
 | D5 | MVP outputs | Web page with auto-created topology, then target-topology design and gap identification |
 | D6 | Audience | Open-source product |
 | D7 | Name | Scavenger, for now |
-| D8 | Licence | **Proposed**: AGPL-3.0 for the app + DCO sign-off; collector SDK possibly Apache-2.0. Awaiting OK |
-| D9 | Stack | **Proposed** after ChatGPT + Gemini reviews: [STACK-DECISION.md](STACK-DECISION.md). Awaiting OK |
+| D8 | Licence | AGPL-3.0 + DCO sign-off (approved 2026-12-06). Collector SDK licence revisited when the SDK is published |
+| D9 | Stack | Approved 2026-12-06 after ChatGPT + Gemini reviews: [STACK-DECISION.md](STACK-DECISION.md), incl. lean Phase 0 |
 | D10 | LXC | Existing LXC with Docker, deployed by the user with [deploy/docker-compose.yml](../deploy/docker-compose.yml). Which LXC: open |

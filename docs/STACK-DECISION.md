@@ -1,6 +1,6 @@
-# Scavenger — stack decision (D9), proposed 2026-12-06
+# Scavenger — stack decision (D9), 2026-12-06
 
-Status: **proposed, awaiting founder approval.** Built from the request ([STACK-REVIEW.md](STACK-REVIEW.md)) and two
+Status: **approved 2026-12-06.** Built from the request ([STACK-REVIEW.md](STACK-REVIEW.md)) and two
 independent reviews: [ChatGPT](reviews/2026-12-06-chatgpt-stack.md), [Gemini](reviews/2026-12-06-gemini-stack.md).
 
 ## 1. Where the reviews agree (adopt)
