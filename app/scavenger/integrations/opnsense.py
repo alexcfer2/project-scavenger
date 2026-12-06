@@ -25,6 +25,8 @@ CAPABILITIES = {
     "interfaces": (("/api/interfaces/overview/interfaces_info", "/api/interfaces/overview/interfacesInfo"),
                    "Status: Interfaces", "your networks (VLANs) and the internet (WAN) connection"),
     "gateways": (("/api/routes/gateway/status",), "Status: Gateways", "whether the internet connection is up"),
+    "system": (("/api/diagnostics/system/system_information", "/api/diagnostics/system/systemInformation"),
+               "Lobby: Dashboard", "the router's own hardware and version"),
     "leases": (("/api/dnsmasq/leases/search", "/api/kea/leases4/search", "/api/dhcpv4/leases/search_lease",
                 "/api/dhcpv4/leases/searchLease"), "Status: DHCP leases", "device names from DHCP"),
 }

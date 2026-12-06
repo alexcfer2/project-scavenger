@@ -163,7 +163,9 @@ def sync(engine: Engine, vault: Vault, run: str, local_scopes: dict[str, str], t
             engine.record_coverage(run, netw.scope, "opnsense-arp", "ok", ["presence", "mac"], t)
     with engine.sessions.begin() as s:
         row = s.get(Integration, "opnsense")
+        system = data.get("system") if isinstance(data.get("system"), dict) else None
         row.state = {"networks": [n.__dict__ for n in result.networks], "wan": result.wan,
+                     "system": {k: v for k, v in list(system.items())[:20]} if system else None,
                      "synced_at": t.isoformat()}
         row.checked_at, row.error = now(), None
     log.info("router sync: %d networks, %d observations", len(result.networks), len(obs))
