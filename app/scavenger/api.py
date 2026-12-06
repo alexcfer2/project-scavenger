@@ -188,8 +188,7 @@ def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vaul
         if not check.any_ok:
             raise HTTPException(400, "OPNsense accepted the key, but it can't read anything yet. "
                                      "Give the user the privileges listed below.")
-        caps = {k: {**v, "lease_path": check.lease_path} if k == "leases" else v
-                for k, v in check.capabilities.items()}
+        caps = check.capabilities
         with sessions.begin() as s:
             row = s.get(Integration, "opnsense") or Integration(kind="opnsense")
             row.url, row.cert_pem, row.capabilities = client.url, check.cert_pem, caps
@@ -197,6 +196,30 @@ def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vaul
             row.checked_at, row.error = now(), None
             s.add(row)
         return opnsense_status()
+
+    @app.post("/api/v1/integrations/opnsense/check", dependencies=signed_in)
+    def recheck_opnsense() -> dict:
+        """Check the permissions again with the stored key (after changing them in OPNsense)."""
+        with sessions.begin() as s:
+            row = s.get(Integration, "opnsense")
+            if row is None or vault is None:
+                raise HTTPException(404, "OPNsense isn't connected.")
+            cred = vault.decrypt(row.secret, "opnsense")
+            try:
+                client = opnsense.Client(row.url, cred["key"], cred["secret"], cert_pem=row.cert_pem,
+                                         transport=opnsense_transport)
+                try:
+                    row.capabilities = client.check().capabilities
+                finally:
+                    client.close()
+                row.error = None
+            except opnsense.OPNsenseError as e:
+                row.error = str(e)
+            row.checked_at = now()
+        status = opnsense_status()
+        if status.get("error"):
+            raise HTTPException(400, status["error"])
+        return status
 
     @app.delete("/api/v1/integrations/opnsense", dependencies=signed_in)
     def disconnect_opnsense() -> dict:

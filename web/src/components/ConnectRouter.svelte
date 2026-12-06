@@ -52,6 +52,18 @@
     busy = false;
   }
 
+  async function recheck() {
+    busy = true;
+    error = '';
+    try {
+      st = await api('/integrations/opnsense/check', { method: 'POST' });
+      onchange?.();
+    } catch (err) {
+      error = err.message;
+    }
+    busy = false;
+  }
+
   async function disconnect() {
     await api('/integrations/opnsense', { method: 'DELETE' });
     fileName = '';
@@ -92,6 +104,11 @@
         </li>
       {/each}
     </ul>
+    {#if Object.values(st.capabilities).some((c) => c.status !== 'ok')}
+      <button class="left check" onclick={recheck} disabled={busy}>{busy ? 'Checking…' : 'Check again'}</button>
+      <p class="small faint">After adding privileges in OPNsense, check again. No need to upload the key again.</p>
+    {/if}
+    {#if error}<p class="error">{error}</p>{/if}
     <button class="danger ghost left" onclick={disconnect}>Disconnect and forget the key</button>
   {:else}
     <details>
@@ -141,6 +158,7 @@
           color: var(--accent); font-weight: 600; font-size: 14px; cursor: pointer; margin: 0; }
   .drop:hover { background: var(--accent-soft); }
   .left { padding-left: 0; }
+  .check { margin-top: var(--s4); padding-left: 14px; }
   button.primary { width: 100%; padding: 10px; }
   .ok { color: var(--positive); font-weight: 600; margin-top: var(--s4); }
   .note { background: var(--warn-soft); color: var(--warn); border-radius: var(--r-sm); padding: 10px 12px; margin: 10px 0 0; }

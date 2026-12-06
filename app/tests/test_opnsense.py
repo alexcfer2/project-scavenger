@@ -27,7 +27,8 @@ def fake_opnsense(request: httpx.Request) -> httpx.Response:
         return httpx.Response(401)
     assert request.method == "GET"  # read-only, always
     return {
-        "/api/diagnostics/interface/getArp": httpx.Response(200, json=[]),
+        "/api/diagnostics/interface/getArp": httpx.Response(403, json={"message": "forbidden"}),  # old name
+        "/api/diagnostics/interface/get_arp": httpx.Response(200, json=[]),  # newer OPNsense checks this one
         "/api/interfaces/overview/interfacesInfo": httpx.Response(200, json={"rows": []}),
         "/api/routes/gateway/status": httpx.Response(403, json={"message": "forbidden"}),
         "/api/kea/leases4/search": httpx.Response(200, json={"rows": []}),
@@ -172,3 +173,10 @@ def test_expired_pinned_certificate_is_still_trusted_but_others_are_not(tmp_path
     assert opnsense.certificate_expiry(router) < dt.datetime.now(dt.UTC)
     assert _handshake(tmp_path, "router", router) is True
     assert _handshake(tmp_path, "impostor", router) is False
+
+
+def test_check_again_uses_the_stored_key(client):
+    client.post("/api/v1/integrations/opnsense", json={"url": "http://router.test", "key": KEY, "secret": SECRET})
+    r = client.post("/api/v1/integrations/opnsense/check")
+    assert r.status_code == 200 and r.json()["capabilities"]["arp"]["status"] == "ok"
+    assert r.json()["capabilities"]["arp"]["path"] == "/api/diagnostics/interface/get_arp"

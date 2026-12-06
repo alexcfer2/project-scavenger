@@ -18,15 +18,16 @@ from urllib.parse import urlsplit
 import httpx
 
 # What Scavenger reads, and the OPNsense privilege that allows it. Each is optional: whatever works is used.
+# Newer OPNsense versions check privileges against snake_case paths (get_arp); older ones use camelCase.
 CAPABILITIES = {
-    "arp": ("/api/diagnostics/interface/getArp", "Diagnostics: ARP Table",
+    "arp": (("/api/diagnostics/interface/get_arp", "/api/diagnostics/interface/getArp"), "Diagnostics: ARP Table",
             "devices on every network, with their hardware addresses"),
-    "interfaces": ("/api/interfaces/overview/interfacesInfo", "Status: Interfaces",
-                   "your networks (VLANs) and the internet (WAN) connection"),
-    "gateways": ("/api/routes/gateway/status", "Status: Gateways", "whether the internet connection is up"),
-    "leases": (None, "Status: DHCP leases", "device names from DHCP"),
+    "interfaces": (("/api/interfaces/overview/interfaces_info", "/api/interfaces/overview/interfacesInfo"),
+                   "Status: Interfaces", "your networks (VLANs) and the internet (WAN) connection"),
+    "gateways": (("/api/routes/gateway/status",), "Status: Gateways", "whether the internet connection is up"),
+    "leases": (("/api/dnsmasq/leases/search", "/api/kea/leases4/search", "/api/dhcpv4/leases/search_lease",
+                "/api/dhcpv4/leases/searchLease"), "Status: DHCP leases", "device names from DHCP"),
 }
-LEASE_PATHS = ("/api/dnsmasq/leases/search", "/api/kea/leases4/search", "/api/dhcpv4/leases/searchLease")
 
 
 class OPNsenseError(RuntimeError):
@@ -49,7 +50,6 @@ def normalise_url(url: str) -> str:
 class Check:
     capabilities: dict[str, dict] = field(default_factory=dict)
     cert_pem: str | None = None
-    lease_path: str | None = None
 
     @property
     def any_ok(self) -> bool:
@@ -136,19 +136,16 @@ class Client:
     def check(self) -> Check:
         """Try each capability once. Raises only when OPNsense can't be reached or rejects the key."""
         result = Check()
-        for name, (path, privilege, gives) in CAPABILITIES.items():
-            paths = (path,) if path else LEASE_PATHS
-            ok = False
-            status = 0
+        for name, (paths, privilege, gives) in CAPABILITIES.items():
+            ok, working, statuses = False, None, []
             for p in paths:
                 status, data = self.get(p)
+                statuses.append(status)
                 if status == 200 and data is not None:
-                    ok = True
-                    if name == "leases":
-                        result.lease_path = p
+                    ok, working = True, p
                     break
-            result.capabilities[name] = {"ok": ok, "privilege": privilege, "gives": gives,
-                                         "status": "ok" if ok else "forbidden" if status == 403 else "unavailable"}
+            result.capabilities[name] = {"ok": ok, "privilege": privilege, "gives": gives, "path": working,
+                                         "status": "ok" if ok else "forbidden" if 403 in statuses else "unavailable"}
         result.cert_pem = self.cert_pem
         return result
 
