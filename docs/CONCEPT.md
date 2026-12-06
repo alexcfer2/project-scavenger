@@ -1,75 +1,104 @@
-# Scavenger — concept v0.1 (draft, 2026-12-06)
+# Scavenger — concept v0.2 (draft, 2026-12-06)
 
-Status: **concept only**. No code, and no scanning of the real network, until the founder settles the open
-decisions at the end.
+Status: **concept**, founder decisions D1–D7 recorded (section 8). Open: D8–D10.
 
 ## 1. What it is
 
-Scavenger finds what is on a homelab network, keeps an inventory of it, draws how it connects, and reports what
-changed. It answers questions like:
+An open-source, self-hosted tool that **discovers** a homelab network, draws its **actual topology**
+automatically, lets you design the **target topology** you want, and shows the **gaps** between the two.
 
 - What is at 192.168.1.x, and what is it (VM, container, phone, IoT plug)?
 - Which Proxmox guest runs which service, on which ports?
-- What appeared, disappeared or changed since yesterday?
-- What depends on what (HA → MQTT broker, mail → Cloudflare tunnel)?
+- What appeared, disappeared or changed since the last scan?
+- Does the network look like I designed it? What's missing, unexpected, or in the wrong place?
+
+Prior art and why this is worth building: [LANDSCAPE.md](LANDSCAPE.md). In short: auto-topology exists
+(Scanopy); open-source, homelab-sized target-vs-actual gap analysis doesn't seem to.
 
 ## 2. Principles
 
 1. **Read-only.** Scavenger never changes a device, service or config. It only looks.
-2. **Scoped by an allowlist.** It touches only the networks and hosts named in its config. Anything outside
-   scope is ignored, even if it shows up passively.
-3. **Passive first, active by permission.** Listening and reading existing tables come first. Active probing
-   (ping sweeps, port checks) is opt-in per subnet, rate-limited, and logged.
-4. **Simulated mode first.** Development and tests run against a simulated network (fixtures), as the AI-BOS
-   pilot boundary requires (Master_Design §22.6).
-5. **No secrets in the repo.** Collector credentials (Proxmox, HA, router) live outside git, read-only tokens only.
-6. **Explainable.** Every fact in the inventory records where it came from and when ("seen in ARP on CT 209,
-   2026-12-06 10:14").
+2. **Configurable scope.** Subnets, schedule, methods and port lists are all config. Default for this lab: all
+   subnets, active probing every hour (D2).
+3. **Explicit access.** Works with zero credentials; each read-only credential unlocks documented extra facts
+   ([ACCESS.md](ACCESS.md)). The UI shows which facts came from which source and what a missing credential hides.
+4. **Explainable.** Every fact records its source and time ("ARP sweep, 2026-12-06 10:14").
+5. **Simulated lab for development and tests**, real network for the running instance.
+6. **No secrets in the repo**; credentials encrypted at rest.
 
-## 3. How it discovers things
+## 3. Discovery
 
-| Tier | Source | Gives | Risk |
-|---|---|---|---|
-| 0 Simulated | Fixture files describing a fake lab | Everything, for tests | None |
-| 1 Passive | ARP/neighbour table of the host it runs on; mDNS/SSDP/DHCP broadcasts it hears | IP, MAC, vendor (OUI), hostname, advertised services | Very low |
-| 2 Authenticated, read-only | Proxmox API (read-only token), HA REST API, router/DHCP lease list, SSH facts from known servers | Guests, IPs, services, entities, leases | Low; needs tokens |
-| 3 Active, scoped | Ping/ARP sweep of an allowlisted subnet; TCP connect to a small port list | Hosts that are quiet; open ports | Medium; opt-in |
+Collectors are plug-ins, each with a tier and a credential requirement:
 
-No OS fingerprinting, vulnerability scanning or brute forcing. Those are out of scope.
+| Tier | Examples | Credentials |
+|---|---|---|
+| 0 Simulated | Fixture lab for tests and demos | — |
+| 1 Passive | ARP table, mDNS/SSDP/DHCP listening | none |
+| 2 Active | ARP/ICMP/TCP sweeps, port list, banners, traceroute | none |
+| 3 Integrations | Proxmox, router, switches (SNMP/LLDP), Wi-Fi controller, Docker, HA, DNS, NAS, SSH | read-only, per source |
 
-## 4. What it produces
+Full matrix of what each gives and why: [ACCESS.md](ACCESS.md). Out of scope: vulnerability scanning,
+OS fingerprinting, credential guessing.
 
-- **Inventory**: one record per device/guest/service, merged across sources (same MAC/IP/hostname = same thing),
-  with first-seen, last-seen and source history.
-- **Topology**: a graph of host → guest → service, plus "talks to" links where a collector knows them.
-  Rendered as a web page (and exportable as Mermaid/JSON).
-- **Changes**: a daily diff (new, gone, changed IP/ports), sent by email via `worker-mail` or to Home Assistant
-  as a notification/sensor.
-- **Labels**: the user can name and tag devices ("Mickle's phone", "solar inverter"); labels survive rescans.
+## 4. Model: actual and target
 
-## 5. Shape (proposed)
+Both topologies use **one data model**, so they can be compared:
 
-- Python, single process: collectors → normaliser/merger → SQLite → small web UI + JSON API.
-- Each collector is a plug-in with a declared tier, so config can say "tiers 0–2 only".
-- Runs as a scheduled job (e.g. every 15 min passive, daily active if enabled).
-- Packaged as a container; runs in its own LXC or on an existing host (decision D3).
+- **Nodes:** site, subnet/VLAN, network device (router, switch, AP), host (physical), guest (VM/LXC),
+  container, endpoint (phone, IoT), service (port + protocol + name).
+- **Edges:** `contains` (host → guest → container → service), `connected_to` (device ↔ switch port / AP),
+  `member_of` (node → VLAN/subnet), `routes` (subnet ↔ subnet via router), `depends_on` (service → service).
+- **Identity / matching:** MAC, hostname, IP, Proxmox VMID, serial, user label, with confidence scores.
 
-## 6. MVP (after decisions)
+**Actual** = merged collector output, rebuilt every scan, with history.
+**Target** = designed by the user: drawn on the canvas, or started by "adopt actual as target" and then edited.
 
-1. Simulated lab fixture + data model + merger + tests.
-2. Tier 1 collector (local ARP/neighbour table) and Tier 2 Proxmox + HA collectors.
-3. Inventory web page + topology view + daily change email.
+## 5. Gap analysis
 
-Tier 3 (active) comes after the MVP and only if D2 allows it.
+Each scan compares actual to target and lists gaps:
 
-## 7. Open decisions (founder)
+| Gap | Example |
+|---|---|
+| Missing | Target says backup NAS on VLAN 20; not seen |
+| Unexpected | Unknown device on the IoT VLAN; open port 23 on a host |
+| Misplaced | Camera on the main LAN instead of the IoT VLAN; VM on the wrong Proxmox node |
+| Mismatch | Expected IP/hostname/port differs; service down |
+| Unknown (blind spot) | Can't verify switch port because no SNMP credential: says which credential would fix it |
 
-- **D1 Relation to AI-BOS.** Standalone project like Echo, or the AI-BOS greenfield pilot product? (The design
-  doc lists homelab discovery as a candidate, not an approved mandate.)
-- **D2 Active probing.** Allowed at all? If yes, which subnets (e.g. 192.168.1.0/24 only) and how often?
-- **D3 Where it runs.** On this machine (CT 209), a new LXC, or another host?
-- **D4 Collectors and access.** Which read-only tokens are you willing to create: Proxmox API, router/DHCP
-  (which router?), HA (could reuse a separate read-only HA token)?
-- **D5 Outputs.** Web page, email digest, HA sensors/notifications: which ones for the MVP?
-- **D6 Audience.** Just your homelab, or a product others could run later (affects packaging and polish)?
-- **D7 Name.** Keep "Scavenger"?
+Gaps can be accepted (update target), ignored (with reason), or left open. Later: change digest by email,
+webhook, HA sensor.
+
+## 6. Shape
+
+- **Deployment:** Docker container (Compose) in a Proxmox LXC (`nesting=1`), host networking + `NET_RAW`.
+  Optional probe mode of the same image for other VLANs.
+- **Stack (proposed, D9):** Python backend (FastAPI), scheduler, SQLite by default (Postgres optional);
+  web UI with a graph canvas (e.g. Cytoscape.js or React Flow) for both auto-layout and target editing.
+- **Config:** one YAML file + UI settings: subnets, schedules, port lists, collectors, credentials.
+- **API:** JSON API for everything the UI does; export as JSON/Mermaid; later NetBox/Diode export.
+
+## 7. MVP plan
+
+1. **M1 Model + simulated lab:** data model, fixture lab mirroring this homelab's shape, merger, tests.
+2. **M2 Discovery:** tier 1–2 collectors (ARP, ping/TCP sweeps, ports, banners, mDNS, rDNS) + Proxmox collector;
+   hourly scheduler; Docker image.
+3. **M3 Actual topology page:** auto-laid-out graph, inventory table, per-fact source, scan history.
+4. **M4 Target topology:** "adopt actual as target", edit on the canvas, save versions.
+5. **M5 Gaps:** comparison engine + gap list + gap highlighting on the graph.
+
+After MVP: router/SNMP/Docker/HA collectors, VLAN probes, notifications, NetBox export.
+
+## 8. Decisions
+
+| # | Decision | Answer (2026-12-06) |
+|---|---|---|
+| D1 | Relation to AI-BOS | Own project for now (AI-BOS waits on infrastructure) |
+| D2 | Active probing | Yes, all subnets, every hour; everything configurable in the product |
+| D3 | Where it runs | Docker container in an LXC |
+| D4 | Credentials | All relevant read-only tokens for a homelab; keep clear docs of what needs a token and why ([ACCESS.md](ACCESS.md)) |
+| D5 | MVP outputs | Web page with auto-created topology, then target-topology design and gap identification |
+| D6 | Audience | Open-source product |
+| D7 | Name | Scavenger, for now |
+| D8 | Licence | **Open**: AGPL-3.0 (protects against closed forks) vs MIT/Apache-2.0 (easier adoption) |
+| D9 | Stack | **Open**: proposed Python/FastAPI + SQLite + JS graph canvas |
+| D10 | LXC | **Open**: new CT (ID, IP, which bridge/VLANs it can reach); needs the Proxmox host, so the user creates it |
