@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 
 from ..model.engine import Engine
+from ..model.identity import Strength, _canonical, _has_active, merge
 from ..model.observations import Identifier, IdType, Kind, Observation, Scope
 from ..model.store import IdentifierRow, Integration, now
 from ..vault import Vault
@@ -81,6 +82,7 @@ def sync(engine: Engine, vault: Vault, run: str, transport=None) -> dict | None:
                                data=info))
         guests.append({k: v for k, v in info.items() if k != "host"} | {"macs": macs})
     results = engine.ingest(obs)
+    _merge_node_addresses(engine, inv)
     ambiguous = sum(1 for r in results if r.ambiguous)
     engine.record_coverage(run, SCOPE.id, "proxmox", "ok", ["guest_placement"], t)
     with engine.sessions.begin() as s:
@@ -90,3 +92,30 @@ def sync(engine: Engine, vault: Vault, run: str, transport=None) -> dict | None:
         row.checked_at, row.error = now(), None
     log.info("proxmox sync: %d nodes, %d guests (%d ambiguous)", len(inv["nodes"]), len(guests), ambiguous)
     return {"nodes": len(inv["nodes"]), "guests": len(guests)}
+
+
+def _merge_node_addresses(engine: Engine, inv: dict) -> None:
+    """Proxmox states each node's own addresses. Whatever the network scan found at those addresses (now or
+    before, e.g. if an earlier sync couldn't read the node's network yet) is that node: merge it in."""
+    with engine.sessions.begin() as s:
+        for n in inv["nodes"]:
+            name = str(n.get("node", ""))
+            node_row = s.scalars(select(IdentifierRow).where(IdentifierRow.type == "integration_id",
+                                                             IdentifierRow.value == f"pve-node/{name}",
+                                                             IdentifierRow.active.is_(True))).first()
+            if node_row is None:
+                continue
+            node = _canonical(s, node_row.entity_id)
+            for iface in inv["node_networks"].get(name, []):
+                ip = str(iface.get("address") or "")
+                if not ip:
+                    continue
+                holders = {_canonical(s, r.entity_id) for r in s.scalars(select(IdentifierRow).where(
+                    IdentifierRow.type == "ipv4", IdentifierRow.value == ip)).all()}
+                for other in sorted(holders - {node}):
+                    if not _has_active(s, other, Strength.AUTHORITATIVE):
+                        merge(s, node, other, "rule:hypervisor-address", f"Proxmox reports {ip} as node {name}'s")
+                        for r in s.scalars(select(IdentifierRow).where(IdentifierRow.entity_id == node,
+                                                                       IdentifierRow.type == "ipv4",
+                                                                       IdentifierRow.value == ip)).all():
+                            r.active = True  # the address is the node's again

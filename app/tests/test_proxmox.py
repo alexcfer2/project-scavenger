@@ -108,3 +108,17 @@ def test_a_token_without_permissions_is_explained(env, monkeypatch):
     r = c.post("/api/v1/integrations/proxmox", json={"url": "http://pve.test:8006", "token_id": TOKEN,
                                                      "secret": SECRET})
     assert r.status_code == 400 and "no permissions" in r.json()["detail"]
+
+
+def test_a_node_first_seen_without_its_network_still_merges_with_the_scanned_device(env, monkeypatch):
+    c, sc = env
+    monkeypatch.setitem(API, "/api2/json/nodes/pve1/network", None)  # first sync: network not readable yet
+    c.post("/api/v1/integrations/proxmox", json={"url": "http://pve.test:8006", "token_id": TOKEN, "secret": SECRET})
+    asyncio.run(sc.run_once())
+    with sc.engine.sessions.begin() as s:
+        assert len([n for n in build_graph(s)["nodes"] if n["category"] == "hypervisor"]) == 2  # not matched yet
+    monkeypatch.setitem(API, "/api2/json/nodes/pve1/network", [{"iface": "vmbr0", "address": "10.20.0.10"}])
+    asyncio.run(sc.run_once())
+    with sc.engine.sessions.begin() as s:
+        hosts = [n for n in build_graph(s)["nodes"] if n["category"] == "hypervisor"]
+    assert len(hosts) == 1 and hosts[0]["presence"] == "present"
