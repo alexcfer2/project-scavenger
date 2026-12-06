@@ -4,6 +4,9 @@ Status: **concept**, decisions D1–D9 recorded (section 8). Next: Phase 0 ([STA
 
 ## 1. What it is
 
+**Positioning (founder, 2026-12-06):** a *network topology management tool* for **homelab hobbyists**, so they
+can confidently **understand, manage and document** their own network, for **safer homelabs**.
+
 An open-source, self-hosted tool that **discovers** a homelab network, draws its **actual topology**
 automatically, lets you design the **target topology** you want, and shows the **gaps** between the two.
 
