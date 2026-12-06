@@ -66,14 +66,13 @@ Then the MVP as planned: **M1** model + identity + reconciliation on the simulat
 spike B made real) → **M2** discovery → **M3** actual topology page (with the 500-node benchmark) → **M4**
 target design → **M5** gaps with coverage.
 
-## 5. Two components, two repositories (2026-12-06)
+## 5. Components (2026-12-06)
 
 | Component | What | Repo | Licence |
 |---|---|---|---|
 | `app/` | Scavenger, the self-hosted product (Python/FastAPI + SQLite + Svelte) | this public repo | AGPL-3.0 |
 | `schema/` | The contract between app and hub: lab profile, device signature, tips, notes (versioned JSON Schema) | this public repo | **Apache-2.0** (so any server, including a closed one, can implement it) |
-| hub | Scavenger Community server (TypeScript on Cloudflare Workers + D1 + R2) | **separate private repo** | Proprietary (founder) |
+| hub | Scavenger Community server | separate service, not in this repo | — |
 
-The hub must never copy AGPL code from this repo that others contributed: serving it over a network would
-oblige publishing the hub's source. The hub only implements the Apache-2.0 schema.
-Build order: `app/` first; hub v1 is a static file of recommendations and device catalogue.
+The app talks to the hub only through the Apache-2.0 schema, and works fully without it.
+Build order: `app/` first.

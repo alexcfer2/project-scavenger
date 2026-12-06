@@ -106,4 +106,4 @@ After MVP: router/SNMP/Docker/HA collectors, VLAN probes, notifications, NetBox 
 | D9 | Stack | Approved 2026-12-06 after ChatGPT + Gemini reviews: [STACK-DECISION.md](STACK-DECISION.md), incl. lean Phase 0 |
 | D10 | Where it runs (dev) | Dedicated Proxmox LXC with Docker, created by the founder 2026-12-06 |
 | D11 | Look and frontend | Razão look and feel (2026-12-06): [DESIGN-LANGUAGE.md](DESIGN-LANGUAGE.md). Frontend **Svelte + Svelte Flow** + ELK.js (2026-12-06), replacing React + React Flow, to share components with Razão |
-| D12 | Community | **Proposed**: Scavenger Community hub run by the founder: [COMMUNITY.md](COMMUNITY.md). Open: C1–C6 there |
+| D12 | Community | Third pillar; opt-in community features through a central server (separate service): [COMMUNITY.md](COMMUNITY.md) |
