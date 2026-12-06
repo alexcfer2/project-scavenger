@@ -33,6 +33,7 @@ to localhost or behind NAT.
 | Home Assistant | Long-lived token of a non-admin user | Integrations, devices and their IPs | Names and roles of IoT devices |
 | DNS (Pi-hole, AdGuard Home) | API key / read-only user | Client names, local DNS records | Better names |
 | NAS (TrueNAS, Unraid) | Read-only API key | Shares, apps/containers | Services on the NAS |
+| Tailscale | OAuth client with only Devices > Core > Read. **Contacts api.tailscale.com over the internet**; credentials that can do more than read are refused | Remote devices, which home devices are on Tailscale, which networks are shared | Remote access is part of the topology. The OPNsense plugin also has this list, but its one privilege also allows changing Tailscale, so it isn't used |
 | Any Linux host | SSH key for a restricted user, fixed read-only commands (`ip addr`, `ss -tlnp`, `docker ps`) | Interfaces, listening services incl. localhost | Hidden services; ground truth per host |
 
 ## Multiple subnets / VLANs

@@ -167,6 +167,7 @@ def sync(engine: Engine, vault: Vault, run: str, local_scopes: dict[str, str], t
         row = s.get(Integration, "opnsense")
         row.state = {"networks": [n.__dict__ for n in result.networks], "wan": result.wan,
                      "system": hardware,
+                     "tailscale": any(str(i.get("device", "")).startswith("tailscale") for i in interfaces),
                      "synced_at": t.isoformat()}
         row.checked_at, row.error = now(), None
     log.info("router sync: %d networks, %d observations", len(result.networks), len(obs))

@@ -18,11 +18,12 @@ from sqlalchemy import select
 
 from .auth import COOKIE, Accounts, RateLimiter, SetupCode, password_problem
 from .discovery.scan import Scanner
-from .integrations import opnsense, proxmox
+from .integrations import opnsense, proxmox, tailscale
 from .model import design as designs
+from .model import remote as remotes
 from .model.classify import CATEGORIES, apply_classification, learn_key, product, vendors_of, web_links
 from .model.graph import build_graph, display_name
-from .model.insights import insights, next_steps, summarise
+from .model.insights import insights, network_details, next_steps, router_state, summarise
 from .model.presence import presence
 from .model.store import Coverage, Entity, Fact, IdentifierRow, Integration, Run, User, now
 from .vault import Vault
@@ -47,6 +48,15 @@ class ProxmoxIn(BaseModel):
     url: str = Field(min_length=1, max_length=200)
     token_id: str = Field(min_length=3, max_length=200)
     secret: str = Field(min_length=1, max_length=256)
+
+
+class TailscaleIn(BaseModel):
+    client_id: str = Field(min_length=1, max_length=200)
+    secret: str = Field(min_length=1, max_length=256)
+
+
+class SameDevice(BaseModel):
+    entity_id: str | None = Field(default=None, max_length=36)  # None: "it's none of these"
 
 
 class DeviceIn(BaseModel):
@@ -126,7 +136,7 @@ def hosted_guests(s, host_id: str) -> list[dict]:  # noqa: ANN001
 
 
 def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vault: Vault | None = None,
-               opnsense_transport=None, proxmox_transport=None) -> FastAPI:  # noqa: ANN001  (test hook: an httpx transport)
+               opnsense_transport=None, proxmox_transport=None, tailscale_transport=None) -> FastAPI:  # noqa: ANN001  (test hook: an httpx transport)
     app = FastAPI(title="Scavenger", version="0.1.0", docs_url=None, redoc_url=None, openapi_url=None)
     sessions = scanner.engine.sessions
     accounts = Accounts(sessions)
@@ -237,12 +247,14 @@ def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vaul
             graph = build_graph(s)
             summary = summarise(s, graph)
             design = design_findings(s, graph, summary)
-            steps = [st for st in next_steps(graph, connected()) if not (st["id"] == "design" and design["exists"])]
+            steps = [st for st in next_steps(graph, connected(), bool(router_state(s).get("tailscale")))
+                     if not (st["id"] == "design" and design["exists"])]
             for st in steps:
                 if st["id"] == "design":
                     st["available"] = True
             return {"summary": summary, "insights": insights(s, graph), "next_steps": steps, "graph": graph,
-                    "scan": scan_status(), "design": design}
+                    "scan": scan_status(), "design": design,
+                    "remote": remotes.view(s, graph, summary["network_details"])}
 
     # ---- the design ----------------------------------------------------------------------------------
     def design_view(s) -> dict:  # noqa: ANN001
@@ -501,6 +513,74 @@ def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vaul
         if status.get("error"):
             raise HTTPException(400, status["error"])
         return status
+
+    # ---- integrations: Tailscale -------------------------------------------------------------------
+    def tailscale_status() -> dict:
+        with sessions.begin() as s:
+            v = remotes.view(s, build_graph(s), network_details(s))
+            if v is None:
+                return {"connected": False}
+            return {"connected": True, "remote": len(v["devices"]), "at_home": len(v["at_home"]),
+                    "reach": v["reach"], "synced_at": v["synced_at"], "error": v["error"],
+                    "expiring": [{"name": n, "days": days} for n, days in remotes.expiring(v)],
+                    "to_confirm": [d for d in v["devices"] if d["maybe"]]}
+
+    @app.get("/api/v1/integrations/tailscale", dependencies=signed_in)
+    def get_tailscale() -> dict:
+        return tailscale_status()
+
+    @app.post("/api/v1/integrations/tailscale", dependencies=signed_in)
+    def connect_tailscale(body: TailscaleIn) -> dict:
+        if vault is None:
+            raise HTTPException(503, "Credential storage isn't available.")
+        cred = {"client_id": body.client_id.strip(), "secret": body.secret.strip()}
+        try:
+            c = tailscale.Client(cred["client_id"], cred["secret"], tailscale_transport)
+            try:
+                devices = c.devices()
+            finally:
+                c.close()
+        except tailscale.TailscaleError as e:
+            raise HTTPException(400, str(e)) from e
+        with sessions.begin() as s:
+            row = s.get(Integration, "tailscale") or Integration(kind="tailscale", state={})
+            row.url, row.secret = tailscale.API, vault.encrypt(cred, "tailscale")
+            row.state = {**(row.state or {}), "devices": devices, "synced_at": now().isoformat()}
+            row.checked_at, row.error = now(), None
+            s.add(row)
+        return tailscale_status()
+
+    @app.post("/api/v1/integrations/tailscale/check", dependencies=signed_in)
+    def recheck_tailscale() -> dict:
+        if vault is None or "tailscale" not in connected():
+            raise HTTPException(404, "Tailscale isn't connected.")
+        tailscale.sync(scanner.engine, vault, tailscale_transport)
+        st = tailscale_status()
+        if st.get("error"):
+            raise HTTPException(400, st["error"])
+        return st
+
+    @app.delete("/api/v1/integrations/tailscale", dependencies=signed_in)
+    def disconnect_tailscale() -> dict:
+        with sessions.begin() as s:
+            row = s.get(Integration, "tailscale")
+            if row:
+                s.delete(row)
+        return {"connected": False}
+
+    @app.post("/api/v1/remote/{node_id}/same", dependencies=signed_in)
+    def same_device(node_id: str, body: SameDevice) -> dict:
+        """The user says which home device a Tailscale device is, or that it's none of them."""
+        with sessions.begin() as s:
+            row = s.get(Integration, "tailscale")
+            state = (row.state or {}) if row else {}
+            if node_id not in {d["id"] for d in state.get("devices", [])}:
+                raise HTTPException(404, "No such Tailscale device.")
+            ent = s.get(Entity, body.entity_id) if body.entity_id else None
+            if body.entity_id and (ent is None or ent.merged_into):
+                raise HTTPException(404, "No such device.")
+            row.state = {**state, "links": {**state.get("links", {}), node_id: body.entity_id or ""}}
+        return tailscale_status()
 
     @app.delete("/api/v1/integrations/proxmox", dependencies=signed_in)
     def disconnect_proxmox() -> dict:

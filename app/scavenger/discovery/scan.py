@@ -45,7 +45,8 @@ class Scanner:
                  rdns: Callable[..., Awaitable[dict[str, str]]] = collectors.reverse_dns,
                  web: Callable[..., Awaitable[list[collectors.WebPage]]] = collectors.web_pages,
                  router: Callable[[str, dict[str, str]], object] | None = None,
-                 hypervisor: Callable[[str], object] | None = None):
+                 hypervisor: Callable[[str], object] | None = None,
+                 remote: Callable[[], object] | None = None):
         self.config, self.engine = config, engine
         if tcp is collectors.tcp_connect:  # the real one: paced, per NETWORK-SAFETY.md
             tcp = functools.partial(collectors.tcp_connect, gap=config.port_gap_seconds)
@@ -54,6 +55,7 @@ class Scanner:
         self._web = web
         self._router = router  # router_sync.sync bound to its engine and vault, when a router is connected
         self._hypervisor = hypervisor  # hypervisor_sync.sync, likewise
+        self._remote = remote  # tailscale.sync, likewise
         self.status = ScanStatus()
         self._lock = asyncio.Lock()
         self._wake = asyncio.Event()
@@ -94,6 +96,8 @@ class Scanner:
                                                     f"network {scope_id}")
             if self._hypervisor is not None:
                 await self._safe(asyncio.to_thread(self._hypervisor, run), None)
+            if self._remote is not None:
+                await self._safe(asyncio.to_thread(self._remote), None)
             st.devices_found = total
             return run
         finally:

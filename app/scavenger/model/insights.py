@@ -172,6 +172,20 @@ def insights(s: Session, graph: dict, limit: int = 5) -> list[dict]:
                            "Most homelab links run at 1 Gbit/s or faster. 100 Mbit/s usually means a worn cable, a "
                            "loose or damaged connector, or a slow switch port on the way. Everything on that network "
                            "shares this link.", []))
+    from . import remote
+    tailnet = remote.view(s, graph, summary["network_details"])
+    if soon := remote.expiring(tailnet):
+        name, days = soon[0]
+        when = "has run out" if days == 0 else f"runs out in {_plural(days, 'day')}"
+        out.append(Insight("tailscale-expiry", "worth_a_look", f"{name}'s Tailscale login {when}"
+                           + (f" (and {len(soon) - 1} more)" if len(soon) > 1 else ""),
+                           "After that it drops off Tailscale until someone signs in on it again. For a machine that "
+                           "gives you remote access, you can turn off key expiry in Tailscale.", []))
+    for r in (tailnet or {}).get("reach", []):
+        out.append(Insight(f"tailscale-reach-{r['name']}", "info",
+                           f"Remote devices can reach {' and '.join(r['networks'])} through {r['name']}",
+                           "It shares these networks over Tailscale, so devices on your Tailscale can be routed to "
+                           "them unless your Tailscale access rules say otherwise.", []))
     if wan.get("cgnat"):
         out.append(Insight("cgnat", "info", "Your internet address is shared (CGNAT)",
                            f"Your provider gives your router {wan.get('address')}, an address shared with other "
@@ -187,7 +201,7 @@ def insights(s: Session, graph: dict, limit: int = 5) -> list[dict]:
     return [asdict(i) for i in out[:limit]]
 
 
-def next_steps(graph: dict, connected: set[str] = frozenset()) -> list[dict]:
+def next_steps(graph: dict, connected: set[str] = frozenset(), uses_tailscale: bool = False) -> list[dict]:
     nodes = [n for n in graph["nodes"] if n["presence"] in ("present", "stale")]
     unknown = sum(1 for n in nodes if n["category"] == "unknown")
     steps = []
@@ -199,6 +213,9 @@ def next_steps(graph: dict, connected: set[str] = frozenset()) -> list[dict]:
                               "See every network and device, not just this one", 2, available=True))
     if any(n["category"] == "hypervisor" for n in nodes) and "proxmox" not in connected:
         steps.append(NextStep("connect-proxmox", "Connect Proxmox", "See which VMs and containers run where", 1,
+                              available=True))
+    if uses_tailscale and "tailscale" not in connected:
+        steps.append(NextStep("connect-tailscale", "Connect Tailscale", "See the devices that reach you from afar", 2,
                               available=True))
     steps.append(NextStep("design", "Design how you want it", "Scavenger will tell you when reality drifts", 5))
     return [asdict(x) for x in steps]

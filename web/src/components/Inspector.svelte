@@ -2,8 +2,16 @@
   import { api } from '../lib/api.js';
   import { ago, iconPath, label } from '../lib/devices.js';
   import { speed } from '../lib/layout.js';
-  let { id, onclose, onrouter, onproxmox, onopen, onedit, nodes = [], designExists = false, onchange } = $props();
+  let { id, onclose, onrouter, onproxmox, onopen, onedit, nodes = [], designExists = false, tailscale = null, ontailscale, onchange } = $props();
   let saving = $state(false);
+  let tsError = $state('');
+  async function notTailscale() {
+    tsError = '';
+    try {
+      await api(`/remote/${encodeURIComponent(tailscale.id.slice(3))}/same`, { method: 'POST', body: { entity_id: null } });
+      onchange?.();
+    } catch (e) { tsError = e.message; }
+  }
   async function expect(value) {
     saving = true;
     await api(`/design/devices/${id}`, { method: 'POST', body: { expect: value } });
@@ -83,6 +91,15 @@
       {:else}
         <button class="ghost manage" onclick={onproxmox}>Connect Proxmox to see its VMs and containers ›</button>
       {/if}
+    {/if}
+    {#if tailscale}
+      <div class="small muted">Also on Tailscale as <b>{tailscale.name}</b>{tailscale.address ? ` (${tailscale.address})` : ''}
+        · {tailscale.online ? 'online' : 'offline'}</div>
+      <button class="ghost manage small" onclick={notTailscale}>That's not the same device</button>
+      {#if tsError}<p class="error small">{tsError}</p>{/if}
+    {/if}
+    {#if d.category === 'router' && ontailscale}
+      <button class="ghost manage" onclick={ontailscale}>Tailscale connection ›</button>
     {/if}
     <p class="why small muted">
       {#if d.category === 'unknown'}Scavenger couldn't tell what this is yet. <button class="ghost inline" onclick={() => onedit?.(id)}>Tell it</button>

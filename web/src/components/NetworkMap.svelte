@@ -6,14 +6,14 @@
   import SectionNode from './SectionNode.svelte';
   import { layout } from '../lib/layout.js';
 
-  let { graph, summary, highlight = new Set(), selected = null, onselect } = $props();
+  let { graph, summary, remote = null, highlight = new Set(), selected = null, onselect } = $props();
   let width = $state(window.innerWidth); // first layout already fits the screen (fitView runs once)
   const nodeTypes = { device: DeviceNode, network: NetworkNode, section: SectionNode };
 
   let nodes = $state.raw([]);
   let edges = $state.raw([]);
   $effect(() => {
-    const l = layout(graph, summary, { highlight, selected, maxCols: width < 700 ? 2 : width < 1100 ? 3 : 5 });
+    const l = layout(graph, summary, { highlight, selected, remote, maxCols: width < 700 ? 2 : width < 1100 ? 3 : 5 });
     nodes = l.nodes;
     edges = l.edges;
   });
@@ -37,6 +37,7 @@
   .map :global(.svelte-flow__node) { padding: 0; border: 0; background: none; box-shadow: none; }
   .map :global(.svelte-flow__edge-textbg) { fill: var(--bg); }
   .map :global(.svelte-flow__edge-text) { fill: var(--text-2); font-size: 11px; }
+  .map :global(.svelte-flow__edge.remote path) { stroke-dasharray: 5 5; }
   .map :global(.svelte-flow__edge.slow path) { stroke: var(--warn); stroke-width: 2; }
   .map :global(.svelte-flow__edge.slow .svelte-flow__edge-text) { fill: var(--warn); font-weight: 600; }
 </style>

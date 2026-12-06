@@ -49,21 +49,26 @@ function networkBox(id, net, devices, maxCols, flags, dim) {
   return { width, height, children, data: { name: label, count: devices.length, dim } };
 }
 
-export function layout(graph, summary, { highlight = new Set(), selected = null, maxCols = 6 } = {}) {
+export function layout(graph, summary, { highlight = new Set(), selected = null, maxCols = 6, remote = null } = {}) {
   const wan = summary.wan;
   const live = graph.nodes.filter((n) => n.presence !== 'absent');
   const gateway = live.find((n) => n.gateway);
+  const away = new Set(remote?.away ?? []); // gone out, still on Tailscale: shown in the Tailscale box instead
   const dim = highlight.size > 0;
   const flags = (id) => ({ highlight: highlight.has(id), dim: dim && !highlight.has(id), selected: id === selected });
 
-  const nets = summary.network_details?.length ? summary.network_details
+  const nets = summary.network_details?.length ? [...summary.network_details]
     : [{ scope: '', subnet: summary.networks?.[0] ?? 'Your network', name: null, vlan: null }];
   const members = nets.map(() => []);
   for (const n of live) {
-    if (n === gateway) continue;
+    if (n === gateway || away.has(n.id)) continue;
     if (n.type === 'guest' && !(n.networks ?? []).length) continue; // stopped VMs: listed on their host's panel
     const i = nets.findIndex((net) => (n.networks ?? []).includes(net.scope));
-    members[i < 0 ? 0 : i].push(n);
+    members[i < 0 ? 0 : i].push({ ...n, tailscale: !!remote?.at_home[n.id] });
+  }
+  if (remote?.devices.length) {
+    nets.push({ name: 'Tailscale', remote: true });
+    members.push(remote.devices.map((d) => ({ ...d, remote: true, presence: d.online ? 'present' : 'stale' })));
   }
   const many = nets.length > 1;
   const boxes = nets.map((net, i) => networkBox(`net-${i}`, net, members[i], many ? Math.min(maxCols, 3) : maxCols,
@@ -91,7 +96,7 @@ export function layout(graph, summary, { highlight = new Set(), selected = null,
   let top = 0;
   if (gateway) {
     nodes.push({ id: gateway.id, type: 'device', position: { x: cx, y: 100 }, draggable: false,
-      data: { ...gateway, ...flags(gateway.id) } });
+      data: { ...gateway, ...flags(gateway.id), tailscale: !!remote?.at_home[gateway.id] } });
     edges.push({ id: 'e-internet', source: 'internet', target: gateway.id,
       label: linkLabel(wan?.interface, wan?.speed_mbit) });
     top = 100;
@@ -103,7 +108,7 @@ export function layout(graph, summary, { highlight = new Set(), selected = null,
     for (const i of r) {
       const b = boxes[i];
       nodes.push({ id: `net-${i}`, type: 'network', position: { x, y }, draggable: false, selectable: false,
-        width: b.width, height: b.height, style: `width:${b.width}px;height:${b.height}px`, data: b.data });
+        width: b.width, height: b.height, style: `width:${b.width}px;height:${b.height}px`, data: { ...b.data, remote: nets[i].remote } });
       edges.push({ id: `e-net-${i}`, source: gateway ? gateway.id : 'internet', target: `net-${i}`,
         label: linkLabel(nets[i].nic, nets[i].speed_mbit), class: linkClass(nets[i].speed_mbit) });
       children.push(...b.children);
@@ -112,6 +117,13 @@ export function layout(graph, summary, { highlight = new Set(), selected = null,
     y += Math.max(...r.map((i) => boxes[i].height)) + BOX_GAP;
   }
   nodes.push(...children); // parents before children
+  // Remote devices come in through whichever machine shares home networks over Tailscale, if it's on the map.
+  const r = nets.findIndex((n) => n.remote);
+  if (r >= 0) {
+    const e = edges.find((x) => x.id === `e-net-${r}`);
+    e.source = nodes.some((n) => n.id === remote.via) ? remote.via : 'internet';
+    e.class = 'remote';
+  }
 
   // Which host runs a VM or container is shown on the card ("LXC on proxmox"), not as lines across the map.
   return { nodes, edges };

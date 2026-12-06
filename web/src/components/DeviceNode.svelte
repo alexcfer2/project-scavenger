@@ -1,6 +1,6 @@
 <script>
   import { Handle, Position } from '@xyflow/svelte';
-  import { iconPath, label } from '../lib/devices.js';
+  import { ago, iconPath, label } from '../lib/devices.js';
   let { data } = $props();
   const internet = $derived(data.kind === 'internet');
 </script>
@@ -12,8 +12,11 @@
   <div class="text">
     <div class="name" title={data.name}>{data.name}</div>
     {#if internet && data.sub}<div class="kind" class:warn={data.warn}>{data.sub}</div>{/if}
-    {#if !internet}<div class="kind">{data.product && data.product.toLowerCase() !== data.name.toLowerCase() ? data.product : label(data.category)}{data.host ? ` · ${data.host.kind ?? 'VM'} on ${data.host.name}` : ''}{data.presence === 'stale' ? ' · not seen lately' : ''}</div>{/if}
+    {#if data.remote}
+      <div class="kind">{data.maybe.length ? 'Same as one at home?' : data.online ? `${label(data.category)} · online` : data.last_seen ? `Last seen ${ago(data.last_seen)}` : 'Offline'}</div>
+    {:else if !internet}<div class="kind">{data.product && data.product.toLowerCase() !== data.name.toLowerCase() ? data.product : label(data.category)}{data.host ? ` · ${data.host.kind ?? 'VM'} on ${data.host.name}` : ''}{data.presence === 'stale' ? ' · not seen lately' : ''}</div>{/if}
   </div>
+  {#if data.tailscale}<span class="ts" title="Also on Tailscale">TS</span>{/if}
   <Handle type="source" position={Position.Bottom} isConnectable={false} />
 </div>
 
@@ -33,7 +36,9 @@
   .node:not(.internet):hover { box-shadow: var(--shadow-pop); }
   svg { width: 24px; height: 24px; flex: none; fill: none; stroke: var(--accent); stroke-width: 1.6;
         stroke-linecap: round; stroke-linejoin: round; }
-  .text { min-width: 0; }
+  .text { min-width: 0; flex: 1; }
+  .ts { flex: none; font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 999px; background: var(--sidebar);
+        color: var(--text-2); }
   .name { font-weight: 600; font-size: 14px; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .kind.warn { color: var(--negative); font-weight: 600; }
   .kind { font-size: 12px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

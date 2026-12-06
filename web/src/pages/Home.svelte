@@ -5,6 +5,8 @@
   import NetworkMap from '../components/NetworkMap.svelte';
   import Inspector from '../components/Inspector.svelte';
   import ConnectRouter from '../components/ConnectRouter.svelte';
+  import ConnectTailscale from '../components/ConnectTailscale.svelte';
+  import RemotePanel from '../components/RemotePanel.svelte';
   import ConnectProxmox from '../components/ConnectProxmox.svelte';
   import EditDevice from '../components/EditDevice.svelte';
   import DesignPanel from '../components/DesignPanel.svelte';
@@ -21,6 +23,7 @@
   let timer;
 
   const highlight = $derived(new Set(focus?.entities ?? []));
+  const remoteDevice = $derived(home?.remote?.devices.find((d) => d.id === selected));
   const scanning = $derived(home?.scan.running ?? false);
   const firstScan = $derived(home && home.summary.devices === 0 && (scanning || !home.scan.last_finished));
 
@@ -79,6 +82,7 @@
           <div class="who">{user.name}</div>
           <button class="ghost" onclick={() => { panel = 'connect-router'; selected = null; menu = false; }}>Router connection</button>
           <button class="ghost" onclick={() => { panel = 'connect-proxmox'; selected = null; menu = false; }}>Proxmox connection</button>
+          <button class="ghost" onclick={() => { panel = 'connect-tailscale'; selected = null; menu = false; }}>Tailscale connection</button>
           <button class="ghost danger" onclick={signOut}>Sign out</button>
         </div>
       {/if}
@@ -109,7 +113,7 @@
           </div>
         </div>
         <div class="mapbox card">
-          <NetworkMap graph={home.graph} summary={home.summary} {highlight} {selected}
+          <NetworkMap graph={home.graph} summary={home.summary} remote={home.remote} {highlight} {selected}
                       onselect={(id) => { selected = id; if (id) { focus = null; panel = null; } }} />
         </div>
       </section>
@@ -119,17 +123,22 @@
           <ConnectRouter onclose={() => (panel = null)} onchange={load} />
         {:else if panel === 'connect-proxmox'}
           <ConnectProxmox onclose={() => (panel = null)} onchange={load} />
+        {:else if panel === 'connect-tailscale'}
+          <ConnectTailscale onclose={() => (panel = null)} onchange={load} onopen={(id) => { selected = id; panel = null; }} />
         {:else if panel === 'design'}
           <DesignPanel onclose={() => (panel = null)} onchange={load} onfocus={(f) => { focus = f; }} />
         {:else if panel === 'edit'}
           <EditDevice ids={editIds} onclose={() => (panel = null)} onchange={load} />
-        {:else if selected}
+        {:else if remoteDevice}
+          <RemotePanel device={remoteDevice} onclose={() => (selected = null)} onopen={(id) => (selected = id)} onchange={load} />
+        {:else if selected && !selected.startsWith('ts:')}
           <Inspector id={selected} onclose={() => (selected = null)}
                      onrouter={() => { panel = 'connect-router'; selected = null; }}
                      onproxmox={() => { panel = 'connect-proxmox'; selected = null; }}
                      onopen={(id) => (selected = id)}
                      onedit={(id) => { editIds = [id]; panel = 'edit'; selected = null; }}
-                     nodes={home.graph.nodes} designExists={home.design?.exists} onchange={load} />
+                     nodes={home.graph.nodes} designExists={home.design?.exists} tailscale={home.remote?.at_home[selected]}
+                     ontailscale={() => { panel = 'connect-tailscale'; selected = null; }} onchange={load} />
         {:else}
           {#if home.design?.exists}
             {@const n = home.design.findings.length}
