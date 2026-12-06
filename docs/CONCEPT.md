@@ -100,5 +100,5 @@ After MVP: router/SNMP/Docker/HA collectors, VLAN probes, notifications, NetBox 
 | D6 | Audience | Open-source product |
 | D7 | Name | Scavenger, for now |
 | D8 | Licence | **Proposed**: AGPL-3.0 for the app + DCO sign-off; collector SDK possibly Apache-2.0. Awaiting OK |
-| D9 | Stack | **Under external review**: [STACK-REVIEW.md](STACK-REVIEW.md) (ChatGPT, Gemini) |
+| D9 | Stack | **Proposed** after ChatGPT + Gemini reviews: [STACK-DECISION.md](STACK-DECISION.md). Awaiting OK |
 | D10 | LXC | Existing LXC with Docker, deployed by the user with [deploy/docker-compose.yml](../deploy/docker-compose.yml). Which LXC: open |

@@ -19,9 +19,10 @@ services:
     # (Port mapping does not apply in this mode; the web UI listens on SCAVENGER_PORT on the host.)
     network_mode: host
 
-    # Raw sockets for ARP/ICMP and packet capture of broadcasts. Nothing else; not privileged.
+    # Raw sockets for ARP/ICMP and capture of broadcasts. Nothing else; not privileged.
+    # NET_ADMIN is not granted unless a discovery method proves it needs it (STACK-DECISION §2.7).
     cap_drop: [ALL]
-    cap_add: [NET_RAW, NET_ADMIN]
+    cap_add: [NET_RAW]
     security_opt:
       - no-new-privileges:true
 
