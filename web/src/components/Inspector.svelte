@@ -72,7 +72,8 @@
       <dl class="hw">
         {#if d.hardware.system.cpu}<dt>Processor</dt><dd>{d.hardware.system.cpu}{d.hardware.system.cores ? ` · ${d.hardware.system.cores} threads` : ''}</dd>{/if}
         {#if d.hardware.system.memory_gb}<dt>Memory</dt><dd>{d.hardware.system.memory_gb} GB</dd>{/if}
-        {#if d.hardware.system.version}<dt>Proxmox VE</dt><dd>{d.hardware.system.version}</dd>{/if}
+        {#if d.hardware.system.version}<dt>{d.hardware.system.product ?? 'Version'}</dt><dd>{d.hardware.system.version}</dd>{/if}
+        {#if d.hardware.system.uptime}<dt>Running for</dt><dd>{d.hardware.system.uptime}</dd>{/if}
       </dl>
     {/if}
     {#if d.hardware?.nics?.length}

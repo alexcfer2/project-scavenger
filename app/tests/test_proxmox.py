@@ -101,7 +101,8 @@ def test_connect_places_guests_on_their_host(env):
     assert immich["host"] == {"id": hosts[0]["id"], "name": "pve1", "kind": "LXC", "vmid": 105, "status": "running"}
     detail = c.get(f"/api/v1/devices/{hosts[0]['id']}").json()
     assert [(g["name"], g["status"]) for g in detail["guests"]] == [("immich", "running"), ("win11", "stopped")]
-    assert detail["hardware"] == {"system": {"cpu": "Example CPU", "cores": 4, "memory_gb": 16.0, "version": "8.4.1"}}
+    assert detail["hardware"] == {"system": {"product": "Proxmox VE", "cpu": "Example CPU", "cores": 4,
+                                             "memory_gb": 16.0, "version": "8.4.1"}}
     assert "connect-proxmox" not in [s["id"] for s in c.get("/api/v1/home").json()["next_steps"]]
 
 

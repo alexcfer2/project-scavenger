@@ -193,6 +193,10 @@ ROUTER = {
     "/api/routes/gateway/status": {"items": [{"name": "WAN_GW", "address": "100.64.12.1", "delay": "4.2 ms",
                                               "status_translated": "Online"}]},
     "/api/dnsmasq/leases/search": {"rows": [{"hwaddr": "24:0a:c4:00:00:05", "hostname": "plug-kitchen"}]},
+    "/api/diagnostics/system/system_information": {"name": "router", "versions": ["OPNsense 25.1.2-amd64", "FreeBSD"]},
+    "/api/diagnostics/cpu_usage/get_c_p_u_type": ["Example CPU (4 cores, 4 threads)"],
+    "/api/diagnostics/system/system_resources": {"memory": {"total": str(8 * 2**30)}},
+    "/api/diagnostics/system/system_time": {"uptime": "3 days, 01:02:03"},
     "/api/diagnostics/interface/get_arp": [
         {"mac": "0c:11:22:00:00:10", "ip": "10.20.0.10", "intf": "igc1", "manufacturer": "Example"},  # also swept
         {"mac": "0c:11:22:00:0f:01", "ip": "10.30.0.1", "intf": "vlan030", "permanent": True},  # the router itself
@@ -267,6 +271,10 @@ def test_router_sync_adds_vlans_devices_and_the_internet_link(tmp_path):
         rules = [i["rule"] for i in insights(s, g, limit=10)]
         assert "cgnat" in rules and "one-network" not in rules
         assert "slow-link" in rules  # the LAN link negotiated 100 Mbit/s
+        from scavenger.model.store import Integration as I
+        assert s.get(I, "opnsense").state["system"] == {"product": "OPNsense", "version": "25.1.2",
+                                                      "cpu": "Example CPU (4 cores, 4 threads)", "memory_gb": 8.0,
+                                                      "uptime": "3 days, 01:02:03"}
         assert "new-devices" not in rules  # a newly connected network's devices aren't "new"
         methods = {(c.scope, c.method) for c in s.scalars(select(Coverage)).all()}
         assert ("router:vlan030:10.30.0.0/24", "opnsense-arp") in methods

@@ -70,7 +70,7 @@ def hardware(s, entity_id: str) -> dict | None:  # noqa: ANN001
                  "link": wan.get("link")}] if wan.get("interface") else []
         nics += [{"nic": n.get("interface"), "network": n.get("name"), "speed_mbit": n.get("speed_mbit"),
                   "link": n.get("link")} for n in st.get("networks", [])]
-        return {"nics": nics}
+        return {"nics": nics, "system": st.get("system")}
     ident = s.scalars(select(IdentifierRow).where(IdentifierRow.entity_id == entity_id, IdentifierRow.active.is_(True),
                                                   IdentifierRow.type == "integration_id")).first()
     row = s.get(Integration, "proxmox")

@@ -98,7 +98,7 @@ class Client:
             try:
                 st = self.get(f"/nodes/{n['node']}/status")
                 cpu = st.get("cpuinfo", {}) if isinstance(st, dict) else {}
-                node_info[n["node"]] = {"cpu": cpu.get("model"), "cores": cpu.get("cpus"),
+                node_info[n["node"]] = {"product": "Proxmox VE", "cpu": cpu.get("model"), "cores": cpu.get("cpus"),
                                         "memory_gb": round((st.get("memory") or {}).get("total", 0) / 2**30, 1),
                                         "version": (str(st.get("pveversion", "")).split("/") + [None, None])[1]}
             except (ProxmoxError, KeyError, AttributeError):

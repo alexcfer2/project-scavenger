@@ -93,6 +93,7 @@ def sync(engine: Engine, vault: Vault, run: str, local_scopes: dict[str, str], t
         client = opnsense.Client(url, cred["key"], cred["secret"], cert_pem=pem, transport=transport)
         try:
             data = {k: client.get(p)[1] for k, p in path.items() if p}
+            hardware = _router_hardware(client, data.get("system")) if "system" in path else None
         finally:
             client.close()
     except (opnsense.OPNsenseError, ValueError, KeyError) as e:
@@ -163,10 +164,35 @@ def sync(engine: Engine, vault: Vault, run: str, local_scopes: dict[str, str], t
             engine.record_coverage(run, netw.scope, "opnsense-arp", "ok", ["presence", "mac"], t)
     with engine.sessions.begin() as s:
         row = s.get(Integration, "opnsense")
-        system = data.get("system") if isinstance(data.get("system"), dict) else None
         row.state = {"networks": [n.__dict__ for n in result.networks], "wan": result.wan,
-                     "system": {k: v for k, v in list(system.items())[:20]} if system else None,
+                     "system": hardware,
                      "synced_at": t.isoformat()}
         row.checked_at, row.error = now(), None
     log.info("router sync: %d networks, %d observations", len(result.networks), len(obs))
     return result
+
+
+def _router_hardware(client: opnsense.Client, info) -> dict | None:  # noqa: ANN001
+    """CPU, memory, version and uptime: the dashboard's own read-only calls (privilege "Lobby: Dashboard")."""
+    out: dict = {"product": "OPNsense"}
+    if isinstance(info, dict):
+        versions = [str(v) for v in info.get("versions", []) if isinstance(v, str)]
+        first = versions[0] if versions else ""
+        out["version"] = first.removeprefix("OPNsense ").split("-")[0] or None
+    for path, key in (("/api/diagnostics/cpu_usage/get_c_p_u_type", "cpu"),
+                      ("/api/diagnostics/system/system_resources", "memory"),
+                      ("/api/diagnostics/system/system_time", "uptime")):
+        try:
+            status, d = client.get(path)
+        except opnsense.OPNsenseError:
+            continue
+        if status != 200:
+            continue
+        if key == "cpu" and isinstance(d, list) and d:
+            out["cpu"] = str(d[0])[:120]
+        elif key == "memory" and isinstance(d, dict):
+            total = str((d.get("memory") or {}).get("total", ""))
+            out["memory_gb"] = round(int(total) / 2**30, 1) if total.isdigit() else None
+        elif key == "uptime" and isinstance(d, dict):
+            out["uptime"] = str(d.get("uptime", ""))[:40] or None
+    return out if len(out) > 1 else None
