@@ -138,3 +138,4 @@ After MVP: router/SNMP/Docker/HA integrations, notifications, community features
 | D11 | Look and frontend | Razão look and feel (2026-12-06): [DESIGN-LANGUAGE.md](DESIGN-LANGUAGE.md). Frontend **Svelte + Svelte Flow** + ELK.js (2026-12-06), replacing React + React Flow, to share components with Razão |
 | D12 | Community | Third pillar; opt-in community features through a central server (separate service): [COMMUNITY.md](COMMUNITY.md) |
 | D13 | Experience | Apple-like first run: install, account, automatic map with insights, then guided next steps; minimum steps and options (2026-12-06). Scanopy judged too complex for this audience: build Scavenger (P0.1 done) |
+| D14 | Network safety | Scavenger must work safely on a normal homelab with an IDS (e.g. CrowdSec) at default settings, with **no allowlist required** (2026-12-06, after a ban in testing). Anything scan-like is opt-in: [NETWORK-SAFETY.md](NETWORK-SAFETY.md) |

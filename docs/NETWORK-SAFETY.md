@@ -41,16 +41,21 @@ visible to the firewall. Scavenger must behave safely even when the network has 
 With these defaults one device sees at most a handful of connection attempts per minute, once a day, well below
 typical "multi-port scan" thresholds. That is a design target, not a guarantee for every IDS configuration.
 
-## What to configure (recommended)
+## What you need to configure: nothing
 
-1. **Allowlist Scavenger's address in your IDS.** In CrowdSec: add it to an allowlist or whitelist parser (for
-   example a `crowdsecurity/whitelists`-style entry, or `cscli allowlists` on recent versions) so a scan pattern
-   from it is never acted on. Same idea for Suricata/Zenarmor pass rules. Give Scavenger a **fixed address** first
-   (DHCP reservation), or the allowlist stops matching.
-2. **Allow Scavenger to reach your hypervisor's API port** (Proxmox: 8006) through any host firewall.
-3. **Check netmasks** on servers with static addresses. A host whose netmask is narrower than the real network
+**Design rule (founder decision, 2026-12-06): Scavenger must not require an IDS allowlist.** A normal homelab
+with CrowdSec, Suricata or Zenarmor running at default settings must be able to run Scavenger safely as
+installed. The defaults above exist for that; any future check that could look like a scan must be opt-in.
+
+Helpful but optional:
+
+1. **Allow Scavenger to reach your hypervisor's API port** (Proxmox: 8006) through any host firewall, if you
+   connect Proxmox.
+2. **Check netmasks** on servers with static addresses. A host whose netmask is narrower than the real network
    sends some replies through the router, where they look like an attack. (Scavenger may warn about this in a
    future version when it can detect it.)
+3. If you enable `SCAVENGER_PROBE_ROUTED`, an IDS allowlist entry for Scavenger's (fixed) address avoids false
+   alarms. Not needed otherwise.
 
 ## If something suddenly can't be reached
 
