@@ -1,0 +1,52 @@
+# Scavenger — Docker Compose (draft, 2026-12-06)
+#
+# Status: the image does not exist yet (built in MVP M2). This file fixes the runtime contract now so the
+# LXC can be prepared: host networking, raw-socket capabilities, data/config/secrets volumes, one port.
+#
+# Usage (once the image exists):
+#   cp .env.example .env && mkdir -p data config secrets
+#   cp scavenger.example.yaml config/scavenger.yaml   # edit subnets etc.
+#   docker compose up -d
+#   open http://<lxc-ip>:8088
+
+services:
+  scavenger:
+    image: ${SCAVENGER_IMAGE:-scavenger:latest}
+    container_name: scavenger
+    restart: unless-stopped
+
+    # Host networking: ARP sweeps, mDNS/SSDP/DHCP listening and correct source MACs need the real interfaces.
+    # (Port mapping does not apply in this mode; the web UI listens on SCAVENGER_PORT on the host.)
+    network_mode: host
+
+    # Raw sockets for ARP/ICMP and packet capture of broadcasts. Nothing else; not privileged.
+    cap_drop: [ALL]
+    cap_add: [NET_RAW, NET_ADMIN]
+    security_opt:
+      - no-new-privileges:true
+
+    environment:
+      TZ: ${TZ:-UTC}
+      SCAVENGER_PORT: ${SCAVENGER_PORT:-8088}
+      SCAVENGER_CONFIG: /config/scavenger.yaml
+      SCAVENGER_DATA: /data
+      SCAVENGER_SECRETS_DIR: /run/secrets/scavenger
+      SCAVENGER_LOG_LEVEL: ${SCAVENGER_LOG_LEVEL:-info}
+
+    volumes:
+      - ./data:/data                               # SQLite DB, scan history, target versions
+      - ./config:/config:ro                        # scavenger.yaml (subnets, schedule, collectors)
+      - ./secrets:/run/secrets/scavenger:ro        # one file per read-only credential, chmod 600
+
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,urllib.request; urllib.request.urlopen(f\"http://127.0.0.1:{os.environ['SCAVENGER_PORT']}/healthz\", timeout=3)"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+    mem_limit: 512m

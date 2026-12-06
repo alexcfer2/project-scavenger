@@ -1,0 +1,31 @@
+# Scavenger configuration (draft schema, 2026-12-06). Example values only.
+
+scan:
+  subnets:                     # "auto" = every subnet on the host's interfaces + routes; or list CIDRs
+    - auto
+    # - 192.168.10.0/24
+  exclude: []                  # CIDRs or IPs never to probe
+  active:
+    enabled: true
+    schedule: "0 * * * *"      # hourly
+    methods: [arp, icmp, tcp]
+    tcp_ports: [22, 53, 80, 443, 445, 1883, 3000, 5000, 8006, 8080, 8123, 8443, 9000]
+    rate_pps: 200              # packets per second cap
+  passive:
+    enabled: true
+    listeners: [arp, mdns, ssdp, dhcp]
+
+collectors:                    # read-only integrations; credential = file name in the secrets dir
+  proxmox:
+    enabled: false
+    url: https://pve.example.lan:8006
+    credential: proxmox-token  # API token with role PVEAuditor
+    verify_tls: false
+  homeassistant:
+    enabled: false
+    url: http://ha.example.lan:8123
+    credential: ha-token
+  # router, snmp, docker, dns, nas, ssh: see docs/ACCESS.md
+
+web:
+  auth: local                  # first-run creates the admin user

@@ -99,6 +99,6 @@ After MVP: router/SNMP/Docker/HA collectors, VLAN probes, notifications, NetBox 
 | D5 | MVP outputs | Web page with auto-created topology, then target-topology design and gap identification |
 | D6 | Audience | Open-source product |
 | D7 | Name | Scavenger, for now |
-| D8 | Licence | **Open**: AGPL-3.0 (protects against closed forks) vs MIT/Apache-2.0 (easier adoption) |
-| D9 | Stack | **Open**: proposed Python/FastAPI + SQLite + JS graph canvas |
-| D10 | LXC | **Open**: new CT (ID, IP, which bridge/VLANs it can reach); needs the Proxmox host, so the user creates it |
+| D8 | Licence | **Proposed**: AGPL-3.0 for the app + DCO sign-off; collector SDK possibly Apache-2.0. Awaiting OK |
+| D9 | Stack | **Under external review**: [STACK-REVIEW.md](STACK-REVIEW.md) (ChatGPT, Gemini) |
+| D10 | LXC | Existing LXC with Docker, deployed by the user with [deploy/docker-compose.yml](../deploy/docker-compose.yml). Which LXC: open |
