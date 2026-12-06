@@ -7,7 +7,8 @@
 
 <div class="node" class:unknown={data.category === 'unknown'} class:stale={data.presence === 'stale'}
      class:highlight={data.highlight} class:dim={data.dim} class:selected={data.selected} class:internet>
-  <Handle type="target" position={Position.Top} isConnectable={false} />
+  <Handle type="target" id="top" position={Position.Top} isConnectable={false} />
+  <Handle type="target" id="right" position={Position.Right} isConnectable={false} />
   <svg viewBox="0 0 24 24" aria-hidden="true"><path d={iconPath(data.category)} /></svg>
   <div class="text">
     <div class="name" title={data.name}>{data.name}</div>

@@ -1,4 +1,5 @@
-// Map layout: Internet → router → one box per network (LAN, VLANs…). Inside each network, devices are grouped
+// Map layout: Internet → router → one box per network (LAN, VLANs…). Remote (Tailscale) devices sit on the
+// internet side, beside Internet (above it on narrow screens). Inside each network, devices are grouped
 // under small headings and laid out as a tidy grid. Lines only where there is a real relationship.
 export const W = 196;
 export const H = 60;
@@ -66,10 +67,6 @@ export function layout(graph, summary, { highlight = new Set(), selected = null,
     const i = nets.findIndex((net) => (n.networks ?? []).includes(net.scope));
     members[i < 0 ? 0 : i].push({ ...n, tailscale: !!remote?.at_home[n.id] });
   }
-  if (remote?.devices.length) {
-    nets.push({ name: 'Tailscale', remote: true });
-    members.push(remote.devices.map((d) => ({ ...d, remote: true, presence: d.online ? 'present' : 'stale' })));
-  }
   const many = nets.length > 1;
   const boxes = nets.map((net, i) => networkBox(`net-${i}`, net, members[i], many ? Math.min(maxCols, 3) : maxCols,
     flags, dim));
@@ -87,44 +84,54 @@ export function layout(graph, summary, { highlight = new Set(), selected = null,
   const total = Math.max(...rows.map(rowWidth));
   const cx = total / 2 - W / 2;
 
+  // The Tailscale box: at the top, moving everything else down when it's tall.
+  const narrow = maxCols <= 2;
+  const outside = (remote?.devices ?? []).map((d) => ({ ...d, remote: true, presence: d.online ? 'present' : 'stale' }));
+  const tail = outside.length ? networkBox('net-remote', { name: 'Tailscale' }, outside, Math.min(maxCols, 3), flags, dim) : null;
+  const shift = !tail ? 0 : narrow ? tail.height + 50 : Math.max(0, tail.height - (gateway ? 170 : 70));
+
   const internetSub = wan ? [wan.online === false ? 'Offline' : wan.online ? 'Online' : null,
     wan.latency_ms != null ? `${wan.latency_ms} ms` : null, wan.address].filter(Boolean).join(' · ') : null;
-  const nodes = [{ id: 'internet', type: 'device', position: { x: cx, y: 0 }, draggable: false, selectable: false,
+  const nodes = [{ id: 'internet', type: 'device', position: { x: cx, y: shift }, draggable: false, selectable: false,
     data: { name: 'Internet', category: 'internet', kind: 'internet', sub: internetSub, dim,
       warn: wan?.online === false } }];
   const edges = [];
   let top = 0;
   if (gateway) {
-    nodes.push({ id: gateway.id, type: 'device', position: { x: cx, y: 100 }, draggable: false,
+    nodes.push({ id: gateway.id, type: 'device', position: { x: cx, y: shift + 100 }, draggable: false,
       data: { ...gateway, ...flags(gateway.id), tailscale: !!remote?.at_home[gateway.id] } });
-    edges.push({ id: 'e-internet', source: 'internet', target: gateway.id,
+    edges.push({ id: 'e-internet', source: 'internet', target: gateway.id, targetHandle: 'top',
       label: linkLabel(wan?.interface, wan?.speed_mbit) });
     top = 100;
   }
-  let y = top + 110;
+  let y = shift + top + 110;
   const children = [];
   for (const r of rows) {
     let x = (total - rowWidth(r)) / 2;
     for (const i of r) {
       const b = boxes[i];
       nodes.push({ id: `net-${i}`, type: 'network', position: { x, y }, draggable: false, selectable: false,
-        width: b.width, height: b.height, style: `width:${b.width}px;height:${b.height}px`, data: { ...b.data, remote: nets[i].remote } });
-      edges.push({ id: `e-net-${i}`, source: gateway ? gateway.id : 'internet', target: `net-${i}`,
+        width: b.width, height: b.height, style: `width:${b.width}px;height:${b.height}px`, data: b.data });
+      edges.push({ id: `e-net-${i}`, source: gateway ? gateway.id : 'internet', target: `net-${i}`, targetHandle: 'top',
         label: linkLabel(nets[i].nic, nets[i].speed_mbit), class: linkClass(nets[i].speed_mbit) });
       children.push(...b.children);
       x += b.width + BOX_GAP;
     }
     y += Math.max(...r.map((i) => boxes[i].height)) + BOX_GAP;
   }
-  nodes.push(...children); // parents before children
-  // Remote devices come in through whichever machine shares home networks over Tailscale, if it's on the map.
-  const r = nets.findIndex((n) => n.remote);
-  if (r >= 0) {
-    const e = edges.find((x) => x.id === `e-net-${r}`);
-    e.source = nodes.some((n) => n.id === remote.via) ? remote.via : 'internet';
-    e.class = 'remote';
+  if (tail) {
+    nodes.push({ id: 'net-remote', type: 'network', draggable: false, selectable: false, width: tail.width,
+      height: tail.height, style: `width:${tail.width}px;height:${tail.height}px`, data: { ...tail.data, remote: true },
+      position: { x: narrow ? total / 2 - tail.width / 2 : cx + W + 80, y: 0 } });
+    children.push(...tail.children);
+    // Into the router when that's what lets them in; otherwise just from the internet.
+    const intoRouter = !narrow && gateway && remote.via === gateway.id;
+    edges.push({ id: 'e-remote', source: 'net-remote', sourceHandle: narrow ? 'bottom' : 'left', class: 'remote',
+      target: intoRouter ? gateway.id : 'internet', targetHandle: narrow ? 'top' : 'right' });
   }
+  nodes.push(...children); // parents before children
 
   // Which host runs a VM or container is shown on the card ("LXC on proxmox"), not as lines across the map.
-  return { nodes, edges };
+  const span = Math.max(total, narrow && tail ? tail.width : 0);
+  return { nodes, edges, left: (total - span) / 2, span };
 }
