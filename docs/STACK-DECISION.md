@@ -12,7 +12,7 @@ Both reviewers accept the proposed stack with changes. Neither recommends a diff
 | S1 | Language | **Python 3.12+** (CI also on 3.13) | `uv` + `pyproject.toml`; optional dependency groups per integration; collectors loaded lazily; memory measured, not assumed |
 | S2 | API | **FastAPI + Pydantic**, single worker | Same origin for UI and API; TS types generated from OpenAPI; SSE for scan progress; core logic independent of FastAPI; API versioned separately |
 | S3 | Database | **SQLite (WAL) only** for v1, SQLAlchemy 2 + Alembic | Postgres **deferred**, not optional. One writer queue with batched transactions. History stored as change intervals (first/last seen, value hash), not repeated rows; retention from day one; backup via SQLite backup API |
-| S4 | Scanning | **Own sweeps in-process**: async TCP connect; ARP/ICMP via raw sockets; scapy only selectively and only if measured to fit | Bounded queues, rate and concurrency limits, cancellation, exclusion lists. Host discovery separate from service probing. Gentle defaults for IoT. **nmap optional, user-supplied, never bundled** (NPSL licence) |
+| S4 | Scanning | **Own sweeps**: async TCP connect; ARP/ICMP via raw sockets in a small privileged helper process; **no scapy** (P0.3: +40–56 MB for nothing needed) | Bounded queues, rate and concurrency limits, cancellation, exclusion lists. Host discovery separate from service probing. Gentle defaults for IoT. **nmap optional, user-supplied, never bundled** (NPSL licence) |
 | S5 | Scheduler | **In-process**, own small job table (pending/running/done/failed/cancelled/interrupted) | No overlapping scans, restart recovery, jitter. Passive listeners are long-running services, not jobs, with a 30–60 s debounce buffer before writing |
 | S6 | Frontend | **Svelte + TypeScript + Vite + Svelte Flow + ELK.js** (changed from React 2026-12-06, D11: share components with Razão) | ELK in a Web Worker; collapsed groups by default; services on demand; manual positions stored separately from topology; separate views (physical, logical, hosting, dependencies); undo/redo; table views |
 | S7 | Collectors | **Python entry points, versioned Pydantic observation schema, async streaming** (`collect(ctx) -> AsyncIterator[Observation]`) + manifest | Collectors never touch the DB or resolve identity. Plug-ins are trusted code. JSON-lines external runner later, using the same schema |
@@ -52,7 +52,7 @@ Both reviewers accept the proposed stack with changes. Neither recommends a diff
 
 ## 4. Revised plan
 
-**Phase 0 (lean, about one work session each).** Status 2026-12-06: P0.1 done (build: Scanopy too complex, D13); P0.2 drafted ([MODEL.md](MODEL.md) + [schema](../schema/)); P0.3 and P0.4 next.
+**Phase 0 (lean, about one work session each).** Status 2026-12-06: P0.1 done (build: Scanopy too complex, D13); P0.2 drafted ([MODEL.md](MODEL.md) + [schema](../schema/)); P0.3 done ([results](../spikes/p0-3-resources/RESULTS.md): ~62 MB, no scapy, non-root with a capability-marked discovery helper); P0.4 next.
 
 - **P0.1 Scanopy check (build vs extend).** Run Scanopy in a lab container; compare against our
   differentiators (target design, gaps, coverage, provenance). Decide: build Scavenger, or contribute to Scanopy.

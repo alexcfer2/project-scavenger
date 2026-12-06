@@ -1,0 +1,6 @@
+fastapi
+pydantic
+sqlalchemy
+httpx
+zeroconf
+scapy
