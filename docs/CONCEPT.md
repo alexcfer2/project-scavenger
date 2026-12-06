@@ -104,6 +104,6 @@ After MVP: router/SNMP/Docker/HA collectors, VLAN probes, notifications, NetBox 
 | D7 | Name | Scavenger, for now |
 | D8 | Licence | AGPL-3.0 + DCO sign-off (approved 2026-12-06). Collector SDK licence revisited when the SDK is published |
 | D9 | Stack | Approved 2026-12-06 after ChatGPT + Gemini reviews: [STACK-DECISION.md](STACK-DECISION.md), incl. lean Phase 0 |
+| D10 | Where it runs (dev) | Dedicated Proxmox LXC with Docker, created by the founder 2026-12-06 |
 | D11 | Look and frontend | Razão look and feel adopted (2026-12-06): [DESIGN-LANGUAGE.md](DESIGN-LANGUAGE.md). **Open**: Svelte + Svelte Flow (shared with Razão) instead of React + React Flow? |
 | D12 | Learning across homelabs | **Proposed** as a pillar, phased (local → git signatures → opt-in service): [COMMUNITY-LEARNING.md](COMMUNITY-LEARNING.md) |
-| D10 | LXC | Existing LXC with Docker, deployed by the user with [deploy/docker-compose.yml](../deploy/docker-compose.yml). Which LXC: open |
