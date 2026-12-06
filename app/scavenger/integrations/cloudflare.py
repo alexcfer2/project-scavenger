@@ -38,6 +38,19 @@ class Refused(CloudflareError):
         self.text = text
 
 
+class AccountNeeded(CloudflareError):
+    """The token is fine, but a narrow one may not be allowed to say which account it belongs to."""
+
+    def __init__(self) -> None:
+        super().__init__("The token works, but Cloudflare doesn't say which account it's for. Add your Account ID.")
+
+
+def account_id(text: str) -> str | None:
+    """From an Account ID, or any dashboard address that contains it."""
+    m = re.search(r"(?<![0-9a-f])[0-9a-f]{32}(?![0-9a-f])", text.lower())
+    return m.group() if m else None
+
+
 class Client:
     def __init__(self, token: str, transport: httpx.BaseTransport | None = None):
         self.http = httpx.Client(base_url=API, follow_redirects=False, timeout=15.0, transport=transport,
@@ -79,12 +92,22 @@ class Client:
             page += 1
         return out
 
-    def inventory(self) -> dict:
-        """Every tunnel with the addresses it makes public."""
+    def _accounts(self) -> list[dict]:
         try:
-            accounts = self.list("/accounts")
-        except Refused as e:
-            raise CloudflareError("Cloudflare didn't accept the token. Check that you copied all of it.") from e
+            found = self.list("/accounts")
+        except Refused:
+            try:
+                self.get("/user/tokens/verify")
+            except Refused as e:
+                raise CloudflareError("Cloudflare didn't accept the token. Check that you copied all of it.") from e
+            found = []
+        if not found:
+            raise AccountNeeded
+        return found
+
+    def inventory(self, account: str | None = None) -> dict:
+        """Every tunnel with the addresses it makes public."""
+        accounts = [{"id": account}] if account else self._accounts()
         out: dict = {"tunnels": [], "needs_dns": False, "knows_logins": True}
         readable = False
         for a in accounts[:MAX_ACCOUNTS]:
@@ -132,7 +155,9 @@ class Client:
                     "status": clean_text(str(t.get("status") or "unknown"), 20), "doors": doors,
                     "networks": private.get(tid, [])[:50]})
         if not readable:
-            raise CloudflareError("The token can't read your tunnels. Give it Account > Cloudflare Tunnel > Read.")
+            raise CloudflareError("Cloudflare won't let this token read the tunnels in "
+                                  + ("that account. Check the Account ID, and" if account else "your account. Check")
+                                  + " that the token has Cloudflare Tunnel: Read and includes the right account.")
         return out
 
     def _apps(self, base: str) -> list[dict] | None:
@@ -245,9 +270,10 @@ def sync(engine: Engine, vault: Vault, transport: httpx.BaseTransport | None = N
         secret = row.secret
     found, error = None, None
     try:
-        client = Client(vault.decrypt(secret, "cloudflare")["token"], transport)
+        cred = vault.decrypt(secret, "cloudflare")
+        client = Client(cred["token"], transport)
         try:
-            found = client.inventory()
+            found = client.inventory(cred.get("account"))
         finally:
             client.close()
     except CloudflareError as e:

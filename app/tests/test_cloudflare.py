@@ -99,8 +99,24 @@ def test_bad_tokens_are_explained(env):
     assert "doesn't look like" in connect(env, "two words").json()["detail"]
     assert connect(env, "café").status_code == 400
     del env.fake.data[f"/accounts/{ACC}/cfd_tunnel"]
-    assert "Cloudflare Tunnel > Read" in connect(env).json()["detail"]
+    assert "Cloudflare Tunnel: Read" in connect(env).json()["detail"]
     assert env.get("/api/v1/home").json()["public"] is None
+
+
+@pytest.mark.parametrize("answer", [[], None])
+def test_a_narrow_token_that_cant_list_accounts_asks_for_the_account(env, answer):
+    env.fake.data["/accounts"] = answer  # an empty list, or refused
+    env.fake.data["/user/tokens/verify"] = {"status": "active"}
+    r = connect(env)
+    assert r.status_code == 409 and "Account ID" in r.json()["detail"]
+
+    def with_account(a):
+        return env.post("/api/v1/integrations/cloudflare", json={"token": TOKEN, "account": a})
+    assert with_account("my account").status_code == 409
+    assert "Check the Account ID" in with_account("b" * 32).json()["detail"]
+    r = with_account(f"https://dash.cloudflare.com/{ACC}/home")
+    assert r.status_code == 200 and len(r.json()["doors"]) == 4 and ACC not in r.text
+    assert sync(env) == 4  # remembered for later
 
 
 def test_reads_only_and_stores_little(env):

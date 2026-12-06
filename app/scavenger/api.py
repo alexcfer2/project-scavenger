@@ -61,6 +61,7 @@ class TailscaleIn(BaseModel):
 
 class CloudflareIn(BaseModel):
     token: str = Field(min_length=1, max_length=400)
+    account: str = Field(default="", max_length=400)
 
 
 class VersionPatch(BaseModel):
@@ -644,19 +645,24 @@ def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vaul
         token = body.token.strip()
         if not token.isascii() or not token.isprintable() or " " in token:
             raise HTTPException(400, "That doesn't look like a Cloudflare token.")
+        account = cloudflare.account_id(body.account)
+        if body.account.strip() and account is None:
+            raise HTTPException(409, "That isn't an Account ID. It's 32 letters and numbers.")
         try:
             c = cloudflare.Client(token, cloudflare_transport)
             try:
-                found = c.inventory()
+                found = c.inventory(account)
             finally:
                 c.close()
+        except cloudflare.AccountNeeded as e:
+            raise HTTPException(409, str(e)) from e  # the page then asks for it
         except cloudflare.Refused as e:
             raise HTTPException(400, "Cloudflare refused the request. Check the token's permissions.") from e
         except cloudflare.CloudflareError as e:
             raise HTTPException(400, str(e)) from e
         with sessions.begin() as s:
             row = s.get(Integration, "cloudflare") or Integration(kind="cloudflare", state={})
-            row.url, row.secret = cloudflare.API, vault.encrypt({"token": token}, "cloudflare")
+            row.url, row.secret = cloudflare.API, vault.encrypt({"token": token, "account": account}, "cloudflare")
             row.state = {**(row.state or {}), **found, "synced_at": now().isoformat()}
             row.checked_at, row.error = now(), None
             s.add(row)

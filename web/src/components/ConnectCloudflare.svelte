@@ -7,6 +7,8 @@
 
   let st = $state(null);
   let token = $state('');
+  let account = $state('');
+  let askAccount = $state(false);
   let busy = $state(false);
   let error = $state('');
 
@@ -22,11 +24,12 @@
       onchange?.();
     } catch (e) {
       error = e.message;
+      if (e.status === 409) askAccount = true; // a narrow token may not be able to say which account it's for
       if (st?.connected) await load().catch(() => {});
     }
     busy = false;
   }
-  const connect = (e) => { e.preventDefault(); run(() => api('/integrations/cloudflare', { method: 'POST', body: { token } })); };
+  const connect = (e) => { e.preventDefault(); run(() => api('/integrations/cloudflare', { method: 'POST', body: { token, account } })); };
   const recheck = () => run(() => api('/integrations/cloudflare/check', { method: 'POST' }));
   const disconnect = () => run(() => api('/integrations/cloudflare', { method: 'DELETE' }));
   const machine = (t, id) => run(() => api(`/tunnels/${t}/machine`, { method: 'POST', body: { entity_id: id } }));
@@ -73,10 +76,12 @@
     <details>
       <summary>How to create a read-only token (2 minutes)</summary>
       <ol class="small">
-        <li>In the Cloudflare dashboard: <b>My Profile → API Tokens → Create Token → Create Custom Token</b>.</li>
-        <li>Add two permissions, both <b>Read</b>: <b>Account · Cloudflare Tunnel</b> and <b>Account · Access: Apps and Policies</b>.</li>
-        <li>Create it and copy the token. It's shown once.</li>
+        <li>In the Cloudflare dashboard, click the person icon, then <b>Settings → API credentials → API tokens → + Create token</b>.</li>
+        <li>Choose <b>Start from scratch</b>, then <b>Start with an Account policy</b>. Next to <b>Include</b>, pick the account that holds your tunnels.</li>
+        <li>Search for <code>tunnel</code> and tick <b>Read</b> on <b>Cloudflare Tunnel</b>. Then search for <code>Access: Apps</code> and tick <b>Read</b> on <b>Access: Apps and Policies</b>.</li>
+        <li><b>Continue to summary</b>, then <b>Create Token</b>. Copy it: it's shown once.</li>
       </ol>
+      <p class="small"><a href="https://github.com/alexcfer2/project-scavenger/blob/main/docs/guides/CLOUDFLARE.md" target="_blank" rel="noopener noreferrer">Full guide ↗</a></p>
       <p class="small warn">Choose Read, not Edit. Cloudflare doesn't let Scavenger check this for you.</p>
     </details>
     <form class="stack" onsubmit={connect}>
@@ -84,8 +89,15 @@
         <label for="cft">API token</label>
         <input id="cft" type="password" bind:value={token} autocomplete="off" />
       </div>
+      {#if askAccount}
+        <div>
+          <label for="cfa">Account ID</label>
+          <input id="cfa" bind:value={account} autocomplete="off" spellcheck="false" />
+          <p class="small muted">Open your Cloudflare dashboard and copy the page's whole address: the ID is in it, right after <code>dash.cloudflare.com/</code>.</p>
+        </div>
+      {/if}
       {#if error}<p class="error">{error}</p>{/if}
-      <button class="primary" disabled={busy || !token.trim()}>{busy ? 'Connecting…' : 'Connect'}</button>
+      <button class="primary" disabled={busy || !token.trim() || (askAccount && !account.trim())}>{busy ? 'Connecting…' : 'Connect'}</button>
       <p class="small faint">The token is stored encrypted on this Scavenger only, and sent only to Cloudflare.</p>
     </form>
   {/if}
@@ -100,6 +112,7 @@
   summary { cursor: pointer; color: var(--accent); font-weight: 600; }
   ol { padding-left: 18px; margin: 8px 0 0; }
   ol li { margin-bottom: 6px; }
+  code { font-family: var(--mono); font-size: 12px; background: var(--sidebar); padding: 1px 5px; border-radius: 4px; }
   .tunnel { border: 1px solid var(--line); border-radius: var(--r); padding: 10px 12px; margin-bottom: 8px; }
   .lbl { margin: 6px 0 4px; }
   .door { display: flex; flex-direction: column; align-items: flex-start; text-align: left; padding: 6px 0; width: 100%;
