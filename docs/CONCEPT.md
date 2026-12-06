@@ -141,3 +141,4 @@ After MVP: router/SNMP/Docker/HA integrations, notifications, community features
 | D14 | Network safety | Scavenger must work safely on a normal homelab with an IDS (e.g. CrowdSec) at default settings, with **no allowlist required** (2026-12-06, after a ban in testing). Anything scan-like is opt-in: [NETWORK-SAFETY.md](NETWORK-SAFETY.md) |
 | D15 | Feedback | **Proposed** (2026-12-06): a Send feedback form that the Scavenger server forwards to a public Echo instance, only when the user presses Send. Needs a public Echo first |
 | D16 | Remote access | Tailscale through its own API, opt-in, read-only credentials only (2026-12-07). Not through OPNsense's plugin: its one privilege also allows changing Tailscale |
+| D17 | Public addresses | Cloudflare Tunnels on the internet side of the map as "public doors"; protection is never overstated; the design records what's meant to be public (2026-12-07) |

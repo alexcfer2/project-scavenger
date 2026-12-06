@@ -18,8 +18,9 @@ from sqlalchemy import select
 
 from .auth import COOKIE, Accounts, RateLimiter, SetupCode, password_problem
 from .discovery.scan import Scanner
-from .integrations import opnsense, proxmox, tailscale
+from .integrations import cloudflare, opnsense, proxmox, tailscale
 from .model import design as designs
+from .model import public as publics
 from .model import remote as remotes
 from .model.classify import CATEGORIES, apply_classification, learn_key, product, vendors_of, web_links
 from .model.graph import build_graph, display_name
@@ -53,6 +54,10 @@ class ProxmoxIn(BaseModel):
 class TailscaleIn(BaseModel):
     client_id: str = Field(min_length=1, max_length=200)
     secret: str = Field(min_length=1, max_length=256)
+
+
+class CloudflareIn(BaseModel):
+    token: str = Field(min_length=1, max_length=400)
 
 
 class SameDevice(BaseModel):
@@ -136,7 +141,8 @@ def hosted_guests(s, host_id: str) -> list[dict]:  # noqa: ANN001
 
 
 def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vault: Vault | None = None,
-               opnsense_transport=None, proxmox_transport=None, tailscale_transport=None) -> FastAPI:  # noqa: ANN001  (test hook: an httpx transport)
+               opnsense_transport=None, proxmox_transport=None, tailscale_transport=None,  # noqa: ANN001
+               cloudflare_transport=None) -> FastAPI:  # noqa: ANN001  (test hooks: httpx transports)
     app = FastAPI(title="Scavenger", version="0.1.0", docs_url=None, redoc_url=None, openapi_url=None)
     sessions = scanner.engine.sessions
     accounts = Accounts(sessions)
@@ -254,7 +260,8 @@ def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vaul
                     st["available"] = True
             return {"summary": summary, "insights": insights(s, graph), "next_steps": steps, "graph": graph,
                     "scan": scan_status(), "design": design,
-                    "remote": remotes.view(s, graph, summary["network_details"])}
+                    "remote": remotes.view(s, graph, summary["network_details"]),
+                    "public": publics.view(s, graph, summary["network_details"])}
 
     # ---- the design ----------------------------------------------------------------------------------
     def design_view(s) -> dict:  # noqa: ANN001
@@ -321,7 +328,18 @@ def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vaul
 
             def apply(data: dict) -> None:
                 devices = data.setdefault("devices", {})
-                if body.action == "ignore":
+                doors = {d["id"]: d for d in (publics.view(s, graph) or {"doors": []})["doors"]}
+                if body.action != "ignore" and kind in ("public", "unprotected", "public-all", "nopublic"):
+                    allowed = {"public": "add", "unprotected": "update", "public-all": "add", "nopublic": "remove"}
+                    if body.action != allowed[kind] or (kind in ("public", "unprotected") and eid not in doors):
+                        raise HTTPException(422, "That action doesn't apply here.")
+                    meant = data.setdefault("public", {})
+                    if kind == "nopublic":
+                        meant.pop(eid, None)
+                    else:
+                        meant.update({k: designs.public_spec(d) for k, d in doors.items()
+                                      if kind == "public-all" or k == eid})
+                elif body.action == "ignore":
                     data.setdefault("ignored", []).append(body.key)
                 elif body.action == "add" and node:
                     devices[eid] = {"expect": "present", "network": (node.get("networks") or [None])[0],
@@ -581,6 +599,83 @@ def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vaul
                 raise HTTPException(404, "No such device.")
             row.state = {**state, "links": {**state.get("links", {}), node_id: body.entity_id or ""}}
         return tailscale_status()
+
+    # ---- integrations: Cloudflare ------------------------------------------------------------------
+    def cloudflare_status() -> dict:
+        with sessions.begin() as s:
+            v = publics.view(s, build_graph(s), network_details(s))
+            return {"connected": False} if v is None else {"connected": True, **v}
+
+    @app.get("/api/v1/integrations/cloudflare", dependencies=signed_in)
+    def get_cloudflare() -> dict:
+        return cloudflare_status()
+
+    @app.post("/api/v1/integrations/cloudflare", dependencies=signed_in)
+    def connect_cloudflare(body: CloudflareIn) -> dict:
+        if vault is None:
+            raise HTTPException(503, "Credential storage isn't available.")
+        token = body.token.strip()
+        if not token.isascii() or not token.isprintable() or " " in token:
+            raise HTTPException(400, "That doesn't look like a Cloudflare token.")
+        try:
+            c = cloudflare.Client(token, cloudflare_transport)
+            try:
+                found = c.inventory()
+            finally:
+                c.close()
+        except cloudflare.Refused as e:
+            raise HTTPException(400, "Cloudflare refused the request. Check the token's permissions.") from e
+        except cloudflare.CloudflareError as e:
+            raise HTTPException(400, str(e)) from e
+        with sessions.begin() as s:
+            row = s.get(Integration, "cloudflare") or Integration(kind="cloudflare", state={})
+            row.url, row.secret = cloudflare.API, vault.encrypt({"token": token}, "cloudflare")
+            row.state = {**(row.state or {}), **found, "synced_at": now().isoformat()}
+            row.checked_at, row.error = now(), None
+            s.add(row)
+        return cloudflare_status()
+
+    @app.post("/api/v1/integrations/cloudflare/check", dependencies=signed_in)
+    def recheck_cloudflare() -> dict:
+        if vault is None or "cloudflare" not in connected():
+            raise HTTPException(404, "Cloudflare isn't connected.")
+        cloudflare.sync(scanner.engine, vault, cloudflare_transport)
+        st = cloudflare_status()
+        if st.get("error"):
+            raise HTTPException(400, st["error"])
+        return st
+
+    @app.delete("/api/v1/integrations/cloudflare", dependencies=signed_in)
+    def disconnect_cloudflare() -> dict:
+        with sessions.begin() as s:
+            row = s.get(Integration, "cloudflare")
+            if row:
+                s.delete(row)
+        return {"connected": False}
+
+    def place(kind: str, key: str, known: set[str], entity_id: str | None) -> dict:
+        with sessions.begin() as s:
+            row = s.get(Integration, "cloudflare")
+            if row is None or key not in known:
+                raise HTTPException(404, "Cloudflare doesn't list that.")
+            ent = s.get(Entity, entity_id) if entity_id else None
+            if entity_id and (ent is None or ent.merged_into):
+                raise HTTPException(404, "No such device.")
+            state = row.state or {}
+            row.state = {**state, kind: {**state.get(kind, {}), key: entity_id or ""}}
+        return cloudflare_status()
+
+    @app.post("/api/v1/tunnels/{tunnel_id}/machine", dependencies=signed_in)
+    def tunnel_machine(tunnel_id: str, body: SameDevice) -> dict:
+        """Which home device runs this tunnel (None: it runs somewhere else)."""
+        known = {t["id"] for t in cloudflare_status().get("tunnels", [])}
+        return place("machines", tunnel_id, known, body.entity_id)
+
+    @app.post("/api/v1/doors/{door_id}/target", dependencies=signed_in)
+    def door_target(door_id: str, body: SameDevice) -> dict:
+        """Which home device a public address leads to (None: not one at home)."""
+        known = {d["id"] for d in cloudflare_status().get("doors", [])}
+        return place("leads_to", door_id, known, body.entity_id)
 
     @app.delete("/api/v1/integrations/proxmox", dependencies=signed_in)
     def disconnect_proxmox() -> dict:

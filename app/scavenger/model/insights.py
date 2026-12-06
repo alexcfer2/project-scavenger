@@ -85,10 +85,45 @@ def summarise(s: Session, graph: dict) -> dict:
             "wan": router_state(s).get("wan") or None}
 
 
+def _public_insights(s: Session, graph: dict) -> list[Insight]:
+    from . import public
+    v = public.view(s, graph)
+    out: list[Insight] = []
+    if v is None:
+        return out
+    up = [d for d in v["doors"] if d["status"] in ("healthy", "degraded")]
+    risky = [d for d in up if d["protection"] == "open" and d["target"]
+             and d["target"]["category"] in public.SENSITIVE]
+    if risky:
+        d = risky[0]
+        out.append(Insight("public-sensitive", "action", f"Anyone on the internet can open {d['target']['name']}",
+                           f"{d['label']} leads straight to it, and Cloudflare doesn't ask for a login first. Devices "
+                           "like this are usually kept private, or behind a Cloudflare Access login.",
+                           sorted({x["target"]["id"] for x in risky})))
+    down = [t for t in v["tunnels"] if t["status"] == "down" and t["doors"]]
+    if down:
+        out.append(Insight("tunnel-down", "worth_a_look", f"The tunnel {down[0]['name']} is down",
+                           f"{_plural(down[0]['doors'], 'public address', 'public addresses')} can't be reached "
+                           "until it's back.", [t["machine"]["id"] for t in down if t["machine"]]))
+    broken = [d for d in up if d["target"] and d["target"]["presence"] == "absent"]
+    if broken:
+        out.append(Insight("public-broken", "worth_a_look", f"{broken[0]['label']} leads to a device that's gone",
+                           f"It points at {broken[0]['target']['name']}, which no longer answers.",
+                           [broken[0]["target"]["id"]]))
+    plain = [d for d in up if d["protection"] == "open" and d not in risky]
+    if plain:
+        out.append(Insight("public-open", "worth_a_look",
+                           f"{_plural(len(plain), 'address is', 'addresses are')} open to anyone on the internet",
+                           ", ".join(d["label"] for d in plain[:4]) + ". Fine for a public website. For anything "
+                           "else, a Cloudflare Access login keeps strangers out.",
+                           sorted({d["target"]["id"] for d in plain if d["target"]})))
+    return out
+
+
 def insights(s: Session, graph: dict, limit: int = 5) -> list[dict]:
     nodes = {n["id"]: n for n in graph["nodes"] if n["presence"] in ("present", "stale")}
     ports, segs = _ports(s), _segments(s)
-    out: list[Insight] = []
+    out: list[Insight] = _public_insights(s, graph)  # first: what the whole internet can see matters most
 
     for port, proto in LEGACY.items():
         hits = [e for e in nodes if port in ports.get(e, set())]
@@ -189,9 +224,9 @@ def insights(s: Session, graph: dict, limit: int = 5) -> list[dict]:
     if wan.get("cgnat"):
         out.append(Insight("cgnat", "info", "Your internet address is shared (CGNAT)",
                            f"Your provider gives your router {wan.get('address')}, an address shared with other "
-                           "customers, so nothing on the internet can reach your homelab directly. Remote access "
-                           "needs a tunnel or VPN (like Tailscale or Cloudflare Tunnel), and nothing at home is "
-                           "exposed by accident.", []))
+                           "customers, so opening a port on the router won't let anyone in over IPv4. Remote access "
+                           "needs a tunnel or VPN. It isn't a shield, though: a tunnel gets around it, and so can "
+                           "IPv6.", []))
     if len(summary["networks"]) == 1:
         out.append(Insight("one-network", "info", f"Scavenger sees one network ({summary['networks'][0]})",
                            "If your router has more networks (VLANs) for Wi-Fi, guests or smart devices, "

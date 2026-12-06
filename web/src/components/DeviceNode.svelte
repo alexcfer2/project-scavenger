@@ -8,15 +8,19 @@
 <div class="node" class:unknown={data.category === 'unknown'} class:stale={data.presence === 'stale'}
      class:highlight={data.highlight} class:dim={data.dim} class:selected={data.selected} class:internet>
   <Handle type="target" id="top" position={Position.Top} isConnectable={false} />
+  <Handle type="target" id="left" position={Position.Left} isConnectable={false} />
   <Handle type="target" id="right" position={Position.Right} isConnectable={false} />
   <svg viewBox="0 0 24 24" aria-hidden="true"><path d={iconPath(data.category)} /></svg>
   <div class="text">
     <div class="name" title={data.name}>{data.name}</div>
     {#if internet && data.sub}<div class="kind" class:warn={data.warn}>{data.sub}</div>{/if}
-    {#if data.remote}
+    {#if data.door}
+      <div class="kind" class:caution={data.doorWarn}>{data.door}</div>
+    {:else if data.remote}
       <div class="kind">{data.maybe.length ? 'Same as one at home?' : data.online ? `${label(data.category)} · online` : data.last_seen ? `Last seen ${ago(data.last_seen)}` : 'Offline'}</div>
     {:else if !internet}<div class="kind">{data.product && data.product.toLowerCase() !== data.name.toLowerCase() ? data.product : label(data.category)}{data.host ? ` · ${data.host.kind ?? 'VM'} on ${data.host.name}` : ''}{data.presence === 'stale' ? ' · not seen lately' : ''}</div>{/if}
   </div>
+  {#if data.isPublic}<span class="ts public" title="Reachable from the internet">Public</span>{/if}
   {#if data.tailscale}<span class="ts" title="Also on Tailscale">TS</span>{/if}
   <Handle type="source" position={Position.Bottom} isConnectable={false} />
 </div>
@@ -41,7 +45,9 @@
   .ts { flex: none; font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 999px; background: var(--sidebar);
         color: var(--text-2); }
   .name { font-weight: 600; font-size: 14px; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ts.public { background: var(--warn-soft); color: var(--warn); }
   .kind.warn { color: var(--negative); font-weight: 600; }
   .kind { font-size: 12px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .kind.caution { color: var(--warn); }
   :global(.svelte-flow__handle) { opacity: 0; pointer-events: none; }
 </style>

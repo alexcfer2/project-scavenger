@@ -5,6 +5,7 @@ A design is a versioned JSON document: every change saves a new version, so hist
     networks: {scope: {"role": "servers"|"main"|"iot"|"guest"|"management"|"other"}}
     rules:    {rule_id: true|false}
     devices:  {entity_id: {"expect": "present"|"offline_ok", "network": scope|None, "name", "category"}}
+    public:   {door_id: {"label", "protection"}}  (absent until Cloudflare is connected)
     ports:    {switch_entity_id: {"count": n, "ports": {"1": entity_id, ...}}}
     ignored:  [finding keys]
 
@@ -82,8 +83,49 @@ def adopt(s: Session, graph: dict, summary: dict) -> Design:
         devices[n["id"]] = {"expect": "present", "network": (n.get("networks") or [None])[0], "name": n["name"],
                             "category": n["category"]}
     networks = {d["scope"]: {"role": guess_role(d)} for d in summary.get("network_details", [])}
-    return save(s, {"networks": networks, "rules": {r: True for r in RULES}, "devices": devices, "ports": {},
-                    "ignored": []}, "Started from the current network")
+    data = {"networks": networks, "rules": {r: True for r in RULES}, "devices": devices, "ports": {},
+            "ignored": []}
+    doors = _doors(s, graph)
+    if doors is not None:
+        data["public"] = {d["id"]: public_spec(d) for d in doors}
+    return save(s, data, "Started from the current network")
+
+
+def _doors(s: Session, graph: dict) -> list[dict] | None:
+    from . import public
+    v = public.view(s, graph)
+    return None if v is None else v["doors"]
+
+
+def public_spec(d: dict) -> dict:
+    return {"label": d["label"], "protection": d["protection"]}
+
+
+def _public_findings(s: Session, graph: dict, meant: dict | None) -> list[Finding]:
+    doors = _doors(s, graph)
+    if doors is None:
+        return []
+    if meant is None:  # the design predates Cloudflare: one question, not one per address
+        return [Finding("public-all:", "unexpected", "Your public addresses aren't in your design yet",
+                        f"{len(doors)} found: " + ", ".join(d["label"] for d in doors[:4]) + ("…" if len(doors) > 4
+                                                                                               else "."),
+                        sorted({d["target"]["id"] for d in doors if d["target"]}), ["add", "ignore"])] if doors else []
+    out = []
+    for d in doors:
+        where = [d["target"]["id"]] if d["target"] else []
+        spec = meant.get(d["id"])
+        if spec is None:
+            out.append(Finding(f"public:{d['id']}", "unexpected", f"{d['label']} is now public",
+                               "It can be reached from the internet, and your design doesn't include it.", where,
+                               ["add", "ignore"]))
+        elif spec.get("protection") == "login" and d["protection"] in ("open", "partly"):
+            out.append(Finding(f"unprotected:{d['id']}", "rule", f"{d['label']} no longer always asks for a login",
+                               "Your design has it behind a Cloudflare login.", where, ["update", "ignore"]))
+    here = {d["id"] for d in doors}
+    out += [Finding(f"nopublic:{k}", "missing", f"{v.get('label')} is no longer public",
+                    "Your design says it can be reached from the internet.", [], ["remove", "ignore"])
+            for k, v in meant.items() if k not in here]
+    return out
 
 
 def guess_role(net: dict) -> str:
@@ -141,6 +183,7 @@ def findings(s: Session, graph: dict, design: Design) -> list[dict]:
         out.append(Finding(f"unexpected:{eid}", "unexpected", f"{n['name']} isn't in your design",
                            "A device Scavenger found that your design doesn't include.", [eid], ["add", "ignore"]))
 
+    out += _public_findings(s, graph, data.get("public"))
     out += _rule_findings(s, nodes, data.get("rules", {}), roles)
     return [asdict(f) for f in out if f.key not in ignored]
 

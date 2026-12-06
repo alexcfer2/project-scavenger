@@ -6,6 +6,8 @@
   import Inspector from '../components/Inspector.svelte';
   import ConnectRouter from '../components/ConnectRouter.svelte';
   import ConnectTailscale from '../components/ConnectTailscale.svelte';
+  import ConnectCloudflare from '../components/ConnectCloudflare.svelte';
+  import DoorPanel from '../components/DoorPanel.svelte';
   import RemotePanel from '../components/RemotePanel.svelte';
   import ConnectProxmox from '../components/ConnectProxmox.svelte';
   import EditDevice from '../components/EditDevice.svelte';
@@ -24,6 +26,7 @@
 
   const highlight = $derived(new Set(focus?.entities ?? []));
   const remoteDevice = $derived(home?.remote?.devices.find((d) => d.id === selected));
+  const door = $derived(home?.public?.doors.find((d) => d.id === selected));
   const scanning = $derived(home?.scan.running ?? false);
   const firstScan = $derived(home && home.summary.devices === 0 && (scanning || !home.scan.last_finished));
 
@@ -83,6 +86,7 @@
           <button class="ghost" onclick={() => { panel = 'connect-router'; selected = null; menu = false; }}>Router connection</button>
           <button class="ghost" onclick={() => { panel = 'connect-proxmox'; selected = null; menu = false; }}>Proxmox connection</button>
           <button class="ghost" onclick={() => { panel = 'connect-tailscale'; selected = null; menu = false; }}>Tailscale connection</button>
+          <button class="ghost" onclick={() => { panel = 'connect-cloudflare'; selected = null; menu = false; }}>Cloudflare connection</button>
           <button class="ghost danger" onclick={signOut}>Sign out</button>
         </div>
       {/if}
@@ -113,7 +117,7 @@
           </div>
         </div>
         <div class="mapbox card">
-          <NetworkMap graph={home.graph} summary={home.summary} remote={home.remote} {highlight} {selected}
+          <NetworkMap graph={home.graph} summary={home.summary} remote={home.remote} open={home.public} {highlight} {selected}
                       onselect={(id) => { selected = id; if (id) { focus = null; panel = null; } }} />
         </div>
       </section>
@@ -125,26 +129,33 @@
           <ConnectProxmox onclose={() => (panel = null)} onchange={load} />
         {:else if panel === 'connect-tailscale'}
           <ConnectTailscale onclose={() => (panel = null)} onchange={load} onopen={(id) => { selected = id; panel = null; }} />
+        {:else if panel === 'connect-cloudflare'}
+          <ConnectCloudflare nodes={home.graph.nodes} onclose={() => (panel = null)} onchange={load} onopen={(id) => { selected = id; panel = null; }} />
         {:else if panel === 'design'}
           <DesignPanel onclose={() => (panel = null)} onchange={load} onfocus={(f) => { focus = f; }} />
         {:else if panel === 'edit'}
           <EditDevice ids={editIds} onclose={() => (panel = null)} onchange={load} />
+        {:else if door}
+          <DoorPanel {door} tunnel={home.public.tunnels.find((t) => t.id === door.tunnel_id)} nodes={home.graph.nodes}
+                     onclose={() => (selected = null)} onopen={(id) => (selected = id)} onchange={load}
+                     oncloudflare={() => { panel = 'connect-cloudflare'; selected = null; }} />
         {:else if remoteDevice}
           <RemotePanel device={remoteDevice} onclose={() => (selected = null)} onopen={(id) => (selected = id)} onchange={load} />
-        {:else if selected && !selected.startsWith('ts:')}
+        {:else if selected && !/^(ts|cf):/.test(selected)}
           <Inspector id={selected} onclose={() => (selected = null)}
                      onrouter={() => { panel = 'connect-router'; selected = null; }}
                      onproxmox={() => { panel = 'connect-proxmox'; selected = null; }}
                      onopen={(id) => (selected = id)}
                      onedit={(id) => { editIds = [id]; panel = 'edit'; selected = null; }}
                      nodes={home.graph.nodes} designExists={home.design?.exists} tailscale={home.remote?.at_home[selected]}
+                     doors={home.public?.doors.filter((x) => x.target?.id === selected) ?? []}
                      ontailscale={() => { panel = 'connect-tailscale'; selected = null; }} onchange={load} />
         {:else}
           {#if home.design?.exists}
             {@const n = home.design.findings.length}
             <button class="design card" class:clean={!n} onclick={() => openStep('design')}>
               <span class="title">{n ? `${n} ${n === 1 ? 'difference' : 'differences'} from your design` : '✓ Matches your design'}</span>
-              <span class="small muted">{n ? 'Missing, new or moved devices and broken rules' : `Design version ${home.design.version}`} ›</span>
+              <span class="small muted">{n ? 'Missing, new or moved devices, public addresses and broken rules' : `Design version ${home.design.version}`} ›</span>
             </button>
           {/if}
           <h3>What we noticed</h3>

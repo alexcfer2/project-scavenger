@@ -6,8 +6,9 @@
 <div class="net" class:dim={data.dim} class:remote={data.remote}>
   <Handle type="target" id="top" position={Position.Top} isConnectable={false} />
   <Handle type="source" id="left" position={Position.Left} isConnectable={false} />
+  <Handle type="source" id="right" position={Position.Right} isConnectable={false} />
   <Handle type="source" id="bottom" position={Position.Bottom} isConnectable={false} />
-  <div class="head"><span class="title">{data.name}</span><span class="count">{data.count} {data.count === 1 ? 'device' : 'devices'}</span></div>
+  <div class="head"><span class="title">{data.name}</span><span class="count">{data.count} {(data.unit ?? ['device', 'devices'])[data.count === 1 ? 0 : 1]}</span></div>
 </div>
 
 <style>

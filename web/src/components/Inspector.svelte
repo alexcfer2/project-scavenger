@@ -1,8 +1,9 @@
 <script>
   import { api } from '../lib/api.js';
   import { ago, iconPath, label } from '../lib/devices.js';
+  import { state as doorState, working } from '../lib/doors.js';
   import { speed } from '../lib/layout.js';
-  let { id, onclose, onrouter, onproxmox, onopen, onedit, nodes = [], designExists = false, tailscale = null, ontailscale, onchange } = $props();
+  let { id, onclose, onrouter, onproxmox, onopen, onedit, nodes = [], designExists = false, tailscale = null, ontailscale, doors = [], onchange } = $props();
   let saving = $state(false);
   let tsError = $state('');
   async function notTailscale() {
@@ -92,6 +93,12 @@
         <button class="ghost manage" onclick={onproxmox}>Connect Proxmox to see its VMs and containers ›</button>
       {/if}
     {/if}
+    {#if doors.length}
+      <h3 class="gh">Reachable from the internet</h3>
+      {#each doors as x (x.id)}
+        <button class="ghost manage" onclick={() => onopen?.(x.id)}>{x.label} ›<br /><span class="small" class:caution={!working(x) || x.protection !== 'login'}>{doorState(x)}</span></button>
+      {/each}
+    {/if}
     {#if tailscale}
       <div class="small muted">Also on Tailscale as <b>{tailscale.name}</b>{tailscale.address ? ` (${tailscale.address})` : ''}
         · {tailscale.online ? 'online' : 'offline'}</div>
@@ -179,6 +186,7 @@
               stroke-linejoin: round; flex: none; }
   .why { margin: 12px 0 16px; }
   .manage { padding-left: 0; margin-top: 8px; display: block; text-align: left; }
+  .caution { color: var(--warn); }
   .gh { margin: 16px 0 8px; }
   .hw { margin-bottom: 8px; }
   .segmented { margin-bottom: 8px; }

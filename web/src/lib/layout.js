@@ -1,6 +1,8 @@
 // Map layout: Internet → router → one box per network (LAN, VLANs…). Remote (Tailscale) devices sit on the
-// internet side, beside Internet (above it on narrow screens). Inside each network, devices are grouped
+// internet side, beside Internet (above it on narrow screens), and so do public addresses (Cloudflare). Inside each network, devices are grouped
 // under small headings and laid out as a tidy grid. Lines only where there is a real relationship.
+import { state as doorState, working } from './doors.js';
+
 export const W = 196;
 export const H = 60;
 const GAP = 12;
@@ -24,8 +26,8 @@ export const SECTIONS = [
 const sectionOf = (c) => SECTIONS.findIndex(([, cats]) => cats.includes(c));
 
 function networkBox(id, net, devices, maxCols, flags, dim) {
-  const groups = SECTIONS.map(([title]) => ({ title, items: [] }));
-  for (const n of devices) groups[Math.max(0, sectionOf(n.category))].items.push(n);
+  const groups = net.only ? [{ title: net.only, items: [...devices] }] : SECTIONS.map(([title]) => ({ title, items: [] }));
+  if (!net.only) for (const n of devices) groups[Math.max(0, sectionOf(n.category))].items.push(n);
   for (const g of groups) g.items.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   const used = groups.filter((g) => g.items.length);
   const widest = Math.max(1, ...used.map((g) => g.items.length));
@@ -50,7 +52,7 @@ function networkBox(id, net, devices, maxCols, flags, dim) {
   return { width, height, children, data: { name: label, count: devices.length, dim } };
 }
 
-export function layout(graph, summary, { highlight = new Set(), selected = null, maxCols = 6, remote = null } = {}) {
+export function layout(graph, summary, { highlight = new Set(), selected = null, maxCols = 6, remote = null, open = null } = {}) {
   const wan = summary.wan;
   const live = graph.nodes.filter((n) => n.presence !== 'absent');
   const gateway = live.find((n) => n.gateway);
@@ -65,7 +67,7 @@ export function layout(graph, summary, { highlight = new Set(), selected = null,
     if (n === gateway || away.has(n.id)) continue;
     if (n.type === 'guest' && !(n.networks ?? []).length) continue; // stopped VMs: listed on their host's panel
     const i = nets.findIndex((net) => (n.networks ?? []).includes(net.scope));
-    members[i < 0 ? 0 : i].push({ ...n, tailscale: !!remote?.at_home[n.id] });
+    members[i < 0 ? 0 : i].push({ ...n, tailscale: !!remote?.at_home[n.id], isPublic: !!open?.public[n.id] });
   }
   const many = nets.length > 1;
   const boxes = nets.map((net, i) => networkBox(`net-${i}`, net, members[i], many ? Math.min(maxCols, 3) : maxCols,
@@ -88,7 +90,14 @@ export function layout(graph, summary, { highlight = new Set(), selected = null,
   const narrow = maxCols <= 2;
   const outside = (remote?.devices ?? []).map((d) => ({ ...d, remote: true, presence: d.online ? 'present' : 'stale' }));
   const tail = outside.length ? networkBox('net-remote', { name: 'Tailscale' }, outside, Math.min(maxCols, 3), flags, dim) : null;
-  const shift = !tail ? 0 : narrow ? tail.height + 50 : Math.max(0, tail.height - (gateway ? 170 : 70));
+  // Public addresses (Cloudflare Tunnels): the other side of Internet.
+  const doors = (open?.doors ?? []).map((d) => ({ id: d.id, name: d.hostname, category: 'internet', door: doorState(d),
+    doorWarn: !working(d) || d.protection === 'open' || d.protection === 'partly', presence: 'present' }));
+  const cloud = doors.length ? networkBox('net-public', { name: 'Cloudflare', only: 'Public addresses' }, doors,
+    Math.min(maxCols, doors.length > 4 ? 3 : 2), flags, dim) : null;
+  const above = [tail, cloud].filter(Boolean);
+  const shift = !above.length ? 0 : narrow ? above.reduce((h, b) => h + b.height + 50, 0)
+    : Math.max(0, Math.max(...above.map((b) => b.height)) - (gateway ? 170 : 70));
 
   const internetSub = wan ? [wan.online === false ? 'Offline' : wan.online ? 'Online' : null,
     wan.latency_ms != null ? `${wan.latency_ms} ms` : null, wan.address].filter(Boolean).join(' · ') : null;
@@ -99,7 +108,7 @@ export function layout(graph, summary, { highlight = new Set(), selected = null,
   let top = 0;
   if (gateway) {
     nodes.push({ id: gateway.id, type: 'device', position: { x: cx, y: shift + 100 }, draggable: false,
-      data: { ...gateway, ...flags(gateway.id), tailscale: !!remote?.at_home[gateway.id] } });
+      data: { ...gateway, ...flags(gateway.id), tailscale: !!remote?.at_home[gateway.id], isPublic: !!open?.public[gateway.id] } });
     edges.push({ id: 'e-internet', source: 'internet', target: gateway.id, targetHandle: 'top',
       label: linkLabel(wan?.interface, wan?.speed_mbit) });
     top = 100;
@@ -129,9 +138,29 @@ export function layout(graph, summary, { highlight = new Set(), selected = null,
     edges.push({ id: 'e-remote', source: 'net-remote', sourceHandle: narrow ? 'bottom' : 'left', class: 'remote',
       target: intoRouter ? gateway.id : 'internet', targetHandle: narrow ? 'top' : 'right' });
   }
+  if (cloud) {
+    nodes.push({ id: 'net-public', type: 'network', draggable: false, selectable: false, width: cloud.width,
+      height: cloud.height, style: `width:${cloud.width}px;height:${cloud.height}px`,
+      data: { ...cloud.data, remote: true, unit: ['address', 'addresses'] },
+      position: narrow ? { x: total / 2 - cloud.width / 2, y: tail ? tail.height + 50 : 0 }
+        : { x: cx - 80 - cloud.width, y: 0 } });
+    children.push(...cloud.children);
+    // Straight to each machine running a tunnel: it passes through the router without opening anything on it.
+    const placed = new Set([...nodes, ...children].map((n) => n.id));
+    const machines = new Set(narrow ? [] : open.tunnels.filter((t) => t.doors && t.machine && placed.has(t.machine.id))
+      .map((t) => t.machine.id));
+    for (const m of machines) {
+      edges.push({ id: `e-tunnel-${m}`, source: 'net-public', sourceHandle: 'bottom', target: m, targetHandle: 'top',
+        class: 'remote', zIndex: 5 });
+    }
+    if (!machines.size) {
+      edges.push({ id: 'e-public', source: 'net-public', sourceHandle: narrow ? 'bottom' : 'right', target: 'internet',
+        targetHandle: narrow ? 'top' : 'left', class: 'remote' });
+    }
+  }
   nodes.push(...children); // parents before children
 
   // Which host runs a VM or container is shown on the card ("LXC on proxmox"), not as lines across the map.
-  const span = Math.max(total, narrow && tail ? tail.width : 0);
+  const span = Math.max(total, ...(narrow ? above.map((b) => b.width) : []));
   return { nodes, edges, left: (total - span) / 2, span };
 }

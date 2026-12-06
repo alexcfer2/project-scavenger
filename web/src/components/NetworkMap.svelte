@@ -7,14 +7,14 @@
   import SectionNode from './SectionNode.svelte';
   import { layout } from '../lib/layout.js';
 
-  let { graph, summary, remote = null, highlight = new Set(), selected = null, onselect } = $props();
+  let { graph, summary, remote = null, open = null, highlight = new Set(), selected = null, onselect } = $props();
   let width = $state(window.innerWidth); // first layout already fits the screen (fitView runs once)
   const nodeTypes = { device: DeviceNode, network: NetworkNode, section: SectionNode };
 
   // Phones: a whole tall map shrunk to fit is unreadable, so start at the top, as wide as the screen.
   const phone = window.innerWidth < 700;
   function startAtTop() {
-    const { left, span } = untrack(() => layout(graph, summary, { remote, maxCols: 2 }));
+    const { left, span } = untrack(() => layout(graph, summary, { remote, open, maxCols: 2 }));
     const zoom = Math.min(1, (window.innerWidth - 56) / span);
     return { x: 12 - left * zoom, y: 12, zoom };
   }
@@ -23,7 +23,7 @@
   let nodes = $state.raw([]);
   let edges = $state.raw([]);
   $effect(() => {
-    const l = layout(graph, summary, { highlight, selected, remote, maxCols: width < 700 ? 2 : width < 1100 ? 3 : 5 });
+    const l = layout(graph, summary, { highlight, selected, remote, open, maxCols: width < 700 ? 2 : width < 1100 ? 3 : 5 });
     nodes = l.nodes;
     edges = l.edges;
   });

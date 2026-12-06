@@ -14,7 +14,7 @@ from .api import create_app
 from .auth import Accounts, SetupCode
 from .config import from_env
 from .discovery.scan import Scanner
-from .integrations import hypervisor_sync, router_sync, tailscale
+from .integrations import cloudflare, hypervisor_sync, router_sync, tailscale
 from .model.engine import Engine
 from .model.store import open_store
 from .vault import Vault
@@ -22,6 +22,7 @@ from .vault import Vault
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # it logs every address it fetches
     log = logging.getLogger("scavenger")
     cfg = from_env()
     cfg.data_dir.mkdir(parents=True, exist_ok=True)
@@ -30,7 +31,7 @@ def main() -> None:
     vault = Vault(Path(key_file))
     scanner = Scanner(cfg, engine, router=lambda run, local: router_sync.sync(engine, vault, run, local),
                       hypervisor=lambda run: hypervisor_sync.sync(engine, vault, run),
-                      remote=lambda: tailscale.sync(engine, vault))
+                      remotes=(lambda: tailscale.sync(engine, vault), lambda: cloudflare.sync(engine, vault)))
     setup = SetupCode(cfg.data_dir)
     log.info("Scavenger is starting. Open http://<this machine>:%d in your browser.", cfg.port)
     if not Accounts(engine.sessions).has_users():
