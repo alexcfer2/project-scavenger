@@ -7,6 +7,7 @@ everything needs a signed-in session (HttpOnly, SameSite=Strict cookie).
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from pathlib import Path
 from typing import Annotated
 
@@ -16,6 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
+from . import __version__
 from .auth import COOKIE, Accounts, RateLimiter, SetupCode, password_problem
 from .discovery.scan import Scanner
 from .integrations import cloudflare, opnsense, proxmox, tailscale
@@ -27,6 +29,7 @@ from .model.graph import build_graph, display_name
 from .model.insights import insights, network_details, next_steps, router_state, summarise
 from .model.presence import presence
 from .model.store import Coverage, Entity, Fact, IdentifierRow, Integration, Run, User, now
+from .updates import Updates
 from .vault import Vault
 
 WEB_DIR = Path(__file__).parent / "web"
@@ -58,6 +61,10 @@ class TailscaleIn(BaseModel):
 
 class CloudflareIn(BaseModel):
     token: str = Field(min_length=1, max_length=400)
+
+
+class VersionPatch(BaseModel):
+    auto: bool
 
 
 class SameDevice(BaseModel):
@@ -142,10 +149,11 @@ def hosted_guests(s, host_id: str) -> list[dict]:  # noqa: ANN001
 
 def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vault: Vault | None = None,
                opnsense_transport=None, proxmox_transport=None, tailscale_transport=None,  # noqa: ANN001
-               cloudflare_transport=None) -> FastAPI:  # noqa: ANN001  (test hooks: httpx transports)
-    app = FastAPI(title="Scavenger", version="0.1.0", docs_url=None, redoc_url=None, openapi_url=None)
+               cloudflare_transport=None, updates: Updates | None = None) -> FastAPI:  # noqa: ANN001  (test hooks: httpx transports)
+    app = FastAPI(title="Scavenger", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
     sessions = scanner.engine.sessions
     accounts = Accounts(sessions)
+    updates = updates or Updates(sessions)
     limiter = RateLimiter()
 
     def client(request: Request) -> str:
@@ -249,6 +257,7 @@ def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vaul
 
     @app.get("/api/v1/home", dependencies=signed_in)
     def home() -> dict:
+        version = updates.status()
         with sessions.begin() as s:
             graph = build_graph(s)
             summary = summarise(s, graph)
@@ -261,7 +270,25 @@ def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vaul
             return {"summary": summary, "insights": insights(s, graph), "next_steps": steps, "graph": graph,
                     "scan": scan_status(), "design": design,
                     "remote": remotes.view(s, graph, summary["network_details"]),
-                    "public": publics.view(s, graph, summary["network_details"])}
+                    "public": publics.view(s, graph, summary["network_details"]),
+                    "version": {"running": version["running"], "update": version["state"] == "update"}}
+
+    # ---- version -------------------------------------------------------------------------------------
+    @app.get("/api/v1/version", dependencies=signed_in)
+    def get_version() -> dict:
+        return updates.status()
+
+    @app.post("/api/v1/version/check", dependencies=signed_in)
+    def check_version() -> dict:
+        last = updates.status()["checked_at"]
+        if last is None or (now() - datetime.fromisoformat(last)).total_seconds() > 30:
+            updates.check()
+        return updates.status()
+
+    @app.patch("/api/v1/version", dependencies=signed_in)
+    def set_version(body: VersionPatch) -> dict:
+        updates.set_auto(body.auto)
+        return updates.status()
 
     # ---- the design ----------------------------------------------------------------------------------
     def design_view(s) -> dict:  # noqa: ANN001

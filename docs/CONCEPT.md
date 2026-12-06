@@ -142,3 +142,4 @@ After MVP: router/SNMP/Docker/HA integrations, notifications, community features
 | D15 | Feedback | **Proposed** (2026-12-06): a Send feedback form that the Scavenger server forwards to a public Echo instance, only when the user presses Send. Needs a public Echo first |
 | D16 | Remote access | Tailscale through its own API, opt-in, read-only credentials only (2026-12-07). Not through OPNsense's plugin: its one privilege also allows changing Tailscale |
 | D17 | Public addresses | Cloudflare Tunnels on the internet side of the map as "public doors"; protection is never overstated; the design records what's meant to be public (2026-12-07) |
+| D18 | Updates | Shows its version and compares it with GitHub when asked, or daily if switched on (off by default: Scavenger doesn't contact the internet on its own). Never updates itself (2026-12-07) |

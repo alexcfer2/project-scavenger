@@ -10,6 +10,7 @@ from pathlib import Path
 
 import uvicorn
 
+from . import __version__
 from .api import create_app
 from .auth import Accounts, SetupCode
 from .config import from_env
@@ -17,6 +18,7 @@ from .discovery.scan import Scanner
 from .integrations import cloudflare, hypervisor_sync, router_sync, tailscale
 from .model.engine import Engine
 from .model.store import open_store
+from .updates import Updates
 from .vault import Vault
 
 
@@ -33,19 +35,21 @@ def main() -> None:
                       hypervisor=lambda run: hypervisor_sync.sync(engine, vault, run),
                       remotes=(lambda: tailscale.sync(engine, vault), lambda: cloudflare.sync(engine, vault)))
     setup = SetupCode(cfg.data_dir)
-    log.info("Scavenger is starting. Open http://<this machine>:%d in your browser.", cfg.port)
+    log.info("Scavenger %s is starting. Open http://<this machine>:%d in your browser.", __version__, cfg.port)
     if not Accounts(engine.sessions).has_users():
         log.info("Setup code: %s  (you'll be asked for it once, to create your account)", setup.get_or_create())
     else:
         setup.consume()
 
-    app = create_app(scanner, setup, vault=vault)
+    updates = Updates(engine.sessions)
+    app = create_app(scanner, setup, vault=vault, updates=updates)
 
     @asynccontextmanager
     async def lifespan(_app):  # noqa: ANN001, ANN202
-        task = asyncio.create_task(scanner.schedule())
+        tasks = [asyncio.create_task(scanner.schedule()), asyncio.create_task(updates.schedule())]
         yield
-        task.cancel()
+        for task in tasks:
+            task.cancel()
 
     app.router.lifespan_context = lifespan
     uvicorn.run(app, host="0.0.0.0", port=cfg.port, log_level="warning", proxy_headers=False)  # noqa: S104

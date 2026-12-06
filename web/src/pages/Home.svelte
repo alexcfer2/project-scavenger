@@ -7,6 +7,7 @@
   import ConnectRouter from '../components/ConnectRouter.svelte';
   import ConnectTailscale from '../components/ConnectTailscale.svelte';
   import ConnectCloudflare from '../components/ConnectCloudflare.svelte';
+  import VersionPanel from '../components/VersionPanel.svelte';
   import DoorPanel from '../components/DoorPanel.svelte';
   import RemotePanel from '../components/RemotePanel.svelte';
   import ConnectProxmox from '../components/ConnectProxmox.svelte';
@@ -78,6 +79,7 @@
     <div class="account">
       <button class="avatar" onclick={() => (menu = !menu)} aria-label="Account" aria-expanded={menu}>
         {user.name.trim().charAt(0).toUpperCase()}
+        {#if home?.version.update}<span class="update" title="Update available"></span>{/if}
       </button>
       {#if menu}
         <div class="menu card">
@@ -87,6 +89,7 @@
           <button class="ghost" onclick={() => { panel = 'connect-proxmox'; selected = null; menu = false; }}>Proxmox connection</button>
           <button class="ghost" onclick={() => { panel = 'connect-tailscale'; selected = null; menu = false; }}>Tailscale connection</button>
           <button class="ghost" onclick={() => { panel = 'connect-cloudflare'; selected = null; menu = false; }}>Cloudflare connection</button>
+          {#if home}<button class="ghost" onclick={() => { panel = 'version'; selected = null; menu = false; }}>Scavenger {home.version.running}{home.version.update ? ' · update available' : ''}</button>{/if}
           <button class="ghost danger" onclick={signOut}>Sign out</button>
         </div>
       {/if}
@@ -131,6 +134,8 @@
           <ConnectTailscale onclose={() => (panel = null)} onchange={load} onopen={(id) => { selected = id; panel = null; }} />
         {:else if panel === 'connect-cloudflare'}
           <ConnectCloudflare nodes={home.graph.nodes} onclose={() => (panel = null)} onchange={load} onopen={(id) => { selected = id; panel = null; }} />
+        {:else if panel === 'version'}
+          <VersionPanel onclose={() => (panel = null)} onchange={load} />
         {:else if panel === 'design'}
           <DesignPanel onclose={() => (panel = null)} onchange={load} onfocus={(f) => { focus = f; }} />
         {:else if panel === 'edit'}
@@ -198,6 +203,9 @@
   .account { position: relative; }
   .avatar { width: 32px; height: 32px; border-radius: 50%; padding: 0; background: var(--accent-soft); color: var(--accent);
             border: 0; font-weight: 700; }
+  .avatar { position: relative; }
+  .update { position: absolute; top: -1px; right: -1px; width: 10px; height: 10px; border-radius: 50%;
+            background: var(--accent); border: 2px solid var(--surface); }
   .menu { position: absolute; right: 0; top: 40px; z-index: 10; min-width: 200px; padding: var(--s3) var(--s4);
           box-shadow: var(--shadow-pop); }
   .menu .who { font-weight: 600; margin-bottom: 6px; }

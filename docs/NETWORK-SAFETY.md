@@ -31,6 +31,7 @@ visible to the firewall. Scavenger must behave safely even when the network has 
 | Router API (OPNsense) | Every scan, if connected | Read-only API calls to the router | Router only |
 | Tailscale API | Every scan, if connected | Reads the device list from api.tailscale.com; never contacts the devices | Yes, to the internet |
 | Cloudflare API | Every scan, if connected | Reads tunnels and logins from api.cloudflare.com; never opens the public addresses | Yes, to the internet |
+| Update check | Only when you press Check now, or daily if you switch it on | Downloads the public changelog from GitHub | Yes, to the internet |
 | Proxmox API | Every scan, if connected | Read-only API calls to Proxmox | Depends where Proxmox is |
 
 - **Devices on other networks** (VLANs behind the router) are learned **only from the router's and Proxmox's

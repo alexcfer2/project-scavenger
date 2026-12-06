@@ -186,6 +186,12 @@ class SessionRow(Base):
     last_seen: Mapped[datetime] = mapped_column(UTCDateTime(), default=now)
 
 
+class Setting(Base):
+    __tablename__ = "settings"
+    key: Mapped[str] = mapped_column(String(32), primary_key=True)
+    value: Mapped[dict[str, Any]] = mapped_column(default=dict)
+
+
 class Integration(Base):
     """A connected system (router, hypervisor). Credentials are encrypted (secrets.py); never returned by the API."""
 

@@ -29,6 +29,7 @@ FROM deps AS dev
 RUN mkdir scavenger && pip install -e ".[dev]" && rm -rf scavenger
 COPY app/ ./
 COPY schema/ /src/schema/
+COPY CHANGELOG.md /src/CHANGELOG.md
 USER scavenger
 CMD ["pytest", "-q"]
 
