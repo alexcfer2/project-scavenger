@@ -8,7 +8,7 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .classify import apply_classification
+from .classify import apply_classification, product, signature, web_links
 from .engine import live_entities
 from .presence import presence
 from .store import Fact, IdentifierRow, Relationship
@@ -61,6 +61,9 @@ def build_graph(s: Session, at: datetime | None = None) -> dict:
             "id": ent.id, "type": ent.type, "name": display_name(s, ent.id, ent.label),
             "category": ent.category, "category_reason": ent.category_reason,
             "presence": p.state, "provisional": ent.provisional,
+            "product": (found := product(s, ent.id)) and found[0],
+            "web_url": (links := web_links(s, ent.id)) and links[0]["url"] or None,
+            "gateway": "gateway" in signature(s, ent.id)["roles"],
         })
     live = {n["id"] for n in nodes}
     edges = [

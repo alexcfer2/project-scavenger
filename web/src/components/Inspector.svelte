@@ -27,9 +27,19 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d={iconPath(d.category)} /></svg>
       <div>
         <h2>{d.name}</h2>
-        <div class="muted small">{label(d.category)}</div>
+        <div class="muted small">{label(d.category)}{d.product ? ` · ${d.product}` : ''}</div>
       </div>
     </div>
+    {#if d.web.length}
+      <div class="links">
+        {#each d.web as w, i (w.url)}
+          <a class={i === 0 ? 'open primary' : 'open'} href={w.url} target="_blank" rel="noopener noreferrer">
+            Open {i === 0 && d.product ? d.product : w.title || 'web page'} ↗
+            <span class="url">{w.url.replace(/\/$/, '')}{w.secure ? '' : ' · not secure'}</span>
+          </a>
+        {/each}
+      </div>
+    {/if}
     <p class="why small muted">
       {#if d.category === 'unknown'}Scavenger couldn't tell what this is yet.
       {:else}Identified because {d.category_reason}.{/if}
@@ -57,6 +67,11 @@
   .head svg { width: 32px; height: 32px; fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-linecap: round;
               stroke-linejoin: round; flex: none; }
   .why { margin: 12px 0 16px; }
+  .links { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
+  .open { display: flex; flex-direction: column; padding: 10px 14px; border-radius: var(--r-sm); border: 1px solid var(--line);
+          text-decoration: none; color: var(--accent); font-weight: 600; }
+  .open.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .open .url { font-weight: 400; font-size: 12px; opacity: 0.8; font-family: var(--mono); overflow-wrap: anywhere; }
   dl { display: grid; grid-template-columns: max-content 1fr; gap: 8px 16px; margin: 0; }
   dt { font-size: 12px; color: var(--text-2); }
   dd { margin: 0; word-break: break-word; }

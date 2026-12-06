@@ -82,6 +82,70 @@ def from_name(s: Session, entity_id: str) -> tuple[str, float, str] | None:
     return None
 
 
+# What a device's own web page calls itself. Strongest evidence after the user's word and integrations.
+PRODUCTS = [
+    (r"opnsense", "OPNsense", "router"),
+    (r"pfsense", "pfSense", "router"),
+    (r"mikrotik|routeros", "MikroTik", "router"),
+    (r"proxmox virtual environment|proxmox ve", "Proxmox VE", "hypervisor"),
+    (r"proxmox backup server", "Proxmox Backup Server", "server"),
+    (r"home assistant", "Home Assistant", "server"),
+    (r"synology|diskstation", "Synology DSM", "nas"),
+    (r"truenas", "TrueNAS", "nas"),
+    (r"unraid", "Unraid", "nas"),
+    (r"openmediavault", "openmediavault", "nas"),
+    (r"pi-hole", "Pi-hole", "server"),
+    (r"adguard", "AdGuard Home", "server"),
+    (r"immich", "Immich", "server"),
+    (r"owncloud", "ownCloud", "server"),
+    (r"nextcloud", "Nextcloud", "server"),
+    (r"jellyfin", "Jellyfin", "server"),
+    (r"plex", "Plex", "server"),
+    (r"portainer", "Portainer", "server"),
+    (r"grafana", "Grafana", "server"),
+    (r"unifi", "UniFi", "server"),
+    (r"frigate", "Frigate", "server"),
+    (r"node-red", "Node-RED", "server"),
+    (r"zigbee2mqtt", "Zigbee2MQTT", "server"),
+    (r"esphome", "ESPHome", "server"),
+    (r"octoprint", "OctoPrint", "server"),
+    (r"cockpit", "Cockpit", "server"),
+    (r"uptime kuma", "Uptime Kuma", "server"),
+    (r"vaultwarden|bitwarden", "Vaultwarden", "server"),
+    (r"paperless", "Paperless", "server"),
+    (r"gitea|forgejo", "Forgejo/Gitea", "server"),
+    (r"nginx proxy manager", "Nginx Proxy Manager", "server"),
+]
+
+
+def web_pages(s: Session, entity_id: str) -> list[dict]:
+    q = select(Fact).where(Fact.entity_id == entity_id, Fact.kind == "http_info", Fact.open.is_(True))
+    return [f.value for f in s.scalars(q).all()]
+
+
+def product(s: Session, entity_id: str) -> tuple[str, str] | None:
+    import re
+    for page in web_pages(s, entity_id):
+        text = f"{page.get('title', '')} {page.get('server', '')}".lower()
+        for pattern, name, category in PRODUCTS:
+            if re.search(pattern, text):
+                return name, category
+    return None
+
+
+def web_links(s: Session, entity_id: str) -> list[dict]:
+    """Links to open the device's web interfaces: working pages first, HTTPS before HTTP."""
+    links = {}
+    for p in web_pages(s, entity_id):
+        url, status = str(p.get("url", "")), int(p.get("status") or 0)
+        loc = str(p.get("redirect", ""))
+        if loc.startswith("https://") and status in (301, 302, 307, 308):
+            continue  # just a redirect; the HTTPS page itself is listed from its own port
+        if status and status < 500:
+            links[url] = {"url": url, "title": p.get("title", ""), "secure": url.startswith("https://")}
+    return sorted(links.values(), key=lambda link: (not link["secure"], not link["title"], link["url"]))
+
+
 def signature(s: Session, entity_id: str) -> dict:
     facts = s.scalars(select(Fact).where(Fact.entity_id == entity_id, Fact.open.is_(True))).all()
     ports = sorted({int(f.value["port"]) for f in facts
@@ -96,6 +160,9 @@ def classify(s: Session, entity_id: str) -> tuple[str, float, str]:
     ent = s.get(Entity, entity_id)
     if ent.label and ent.category != "unknown" and ent.category_reason.startswith("user"):
         return ent.category, 1.0, ent.category_reason
+    if found := product(s, entity_id):
+        name, category = found
+        return category, 0.95, f"its web page says {name}"
     if ent.type == "guest":
         return "server", 0.6, "virtual machine or container on a hypervisor"
     sig = signature(s, entity_id)

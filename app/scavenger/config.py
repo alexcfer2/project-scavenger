@@ -6,7 +6,8 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-DEFAULT_PORTS = (22, 53, 80, 443, 445, 554, 1883, 3000, 5000, 8006, 8080, 8123, 8443, 9000)
+DEFAULT_PORTS = (21, 22, 23, 53, 80, 443, 445, 554, 1883, 2283, 3000, 5000, 5001, 8000, 8006, 8080, 8081, 8123,
+                 8443, 8888, 9000, 9090, 9443, 32400)
 
 
 def _int(name: str, default: int, lo: int, hi: int) -> int:

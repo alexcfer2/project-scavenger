@@ -25,7 +25,8 @@ const { chromium, devices } = require("playwright");
   await page.screenshot({ path: "/out/2-home.png" });
   const insight = page.locator("button.insight").first();
   if (await insight.count()) { await insight.click(); await page.waitForTimeout(500); await page.screenshot({ path: "/out/3-insight.png" }); }
-  await page.locator(".svelte-flow__node-device").nth(3).click();
+  const click = process.env.CLICK;  // name of a device to open, e.g. CLICK=OPNsense
+  await (click ? page.locator(".svelte-flow__node-device", { hasText: click }) : page.locator(".svelte-flow__node-device").nth(3)).first().click();
   await page.waitForSelector(".inspector dl");
   await page.screenshot({ path: "/out/4-device.png" });
   const dark = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, colorScheme: "dark", storageState: await desk.storageState() });

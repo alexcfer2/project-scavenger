@@ -40,9 +40,11 @@ class Scanner:
                  arp: Callable[..., Awaitable[list[tuple[str, str]]]] = collectors.arp_sweep,
                  tcp: Callable[..., Awaitable[list[collectors.OpenPort]]] = collectors.tcp_connect,
                  mdns: Callable[[float], Awaitable[list[collectors.MdnsService]]] = collectors.mdns_browse,
-                 rdns: Callable[..., Awaitable[dict[str, str]]] = collectors.reverse_dns):
+                 rdns: Callable[..., Awaitable[dict[str, str]]] = collectors.reverse_dns,
+                 web: Callable[..., Awaitable[list[collectors.WebPage]]] = collectors.web_pages):
         self.config, self.engine = config, engine
         self._segments, self._arp, self._tcp, self._mdns, self._rdns = segments, arp, tcp, mdns, rdns
+        self._web = web
         self.status = ScanStatus()
         self._lock = asyncio.Lock()
         self._wake = asyncio.Event()
@@ -119,6 +121,13 @@ class Scanner:
         self.engine.ingest(
             self._obs("tcp-connect", run, scope, [Identifier(type=IdType.IPV4, value=p.ip, scope=scope.id)],
                       Kind.PORT_OPEN, {"proto": "tcp", "port": p.port}) for p in open_ports)
+
+        targets = [(p.ip, p.port) for p in open_ports if p.port in collectors.WEB_PORTS]
+        pages = await self._safe(self._web(targets), [])
+        self.engine.ingest(
+            self._obs("http", run, scope, [Identifier(type=IdType.IPV4, value=pg.ip, scope=scope.id)], Kind.HTTP_INFO,
+                      {"key": f"http/{pg.port}", "port": pg.port, "url": pg.url, "status": pg.status,
+                       "title": pg.title, "server": pg.server, "redirect": pg.redirect}) for pg in pages)
         return len(hosts)
 
     def _ingest_mdns(self, run: str, segments: list[Segment], services: list[collectors.MdnsService]) -> None:

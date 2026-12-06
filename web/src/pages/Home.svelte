@@ -11,6 +11,7 @@
   let error = $state('');
   let selected = $state(null);
   let focus = $state(null); // the insight whose devices are highlighted
+  let menu = $state(false);
   let timer;
 
   const highlight = $derived(new Set(focus?.entities ?? []));
@@ -48,15 +49,23 @@
 <div class="app">
   <header class="row">
     <img src="/icon.svg" alt="" class="logo" />
-    <strong>Scavenger</strong>
+    <strong class="brand">Scavenger</strong>
     <div class="grow"></div>
     {#if home && !firstScan}
-      <span class="muted small desktop-only">
-        {scanning ? 'Scanning…' : home.scan.last_finished ? `Last scan ${ago(home.scan.last_finished)}` : ''}
-      </span>
-      <button onclick={scanNow} disabled={scanning}>{scanning ? 'Scanning…' : 'Scan now'}</button>
+      <button class="scan" onclick={scanNow} disabled={scanning}>{scanning ? 'Scanning…' : 'Scan now'}</button>
     {/if}
-    <button class="ghost" onclick={signOut} title="Signed in as {user.name}">Sign out</button>
+    <div class="account">
+      <button class="avatar" onclick={() => (menu = !menu)} aria-label="Account" aria-expanded={menu}>
+        {user.name.trim().charAt(0).toUpperCase()}
+      </button>
+      {#if menu}
+        <div class="menu card">
+          <div class="small muted">Signed in as</div>
+          <div class="who">{user.name}</div>
+          <button class="ghost danger" onclick={signOut}>Sign out</button>
+        </div>
+      {/if}
+    </div>
   </header>
 
   {#if error}
@@ -78,6 +87,7 @@
             <div><strong>devices on your network</strong></div>
             <div class="muted small">
               {home.summary.unknown ? `${home.summary.identified} identified, ${home.summary.unknown} not yet` : 'All identified'}
+              · {scanning ? 'scanning now…' : `checked ${ago(home.scan.last_finished)}`}
             </div>
           </div>
         </div>
@@ -112,7 +122,7 @@
               <div class="step card" class:soon={!s.available}>
                 <div class="row"><span class="title grow">{s.title}</span><span class="small muted">{s.minutes} min</span></div>
                 <div class="small muted">{s.value}</div>
-                {#if !s.available}<div class="small faint">Coming soon</div>{/if}
+                {#if !s.available}<span class="soon-tag">Soon</span>{/if}
               </div>
             {/each}
           </div>
@@ -126,6 +136,16 @@
   .app { height: 100%; display: flex; flex-direction: column; }
   header { padding: 10px var(--s4); border-bottom: 1px solid var(--line); background: var(--surface); gap: var(--s3); }
   .logo { width: 26px; height: 26px; }
+  .brand { font-size: 15px; letter-spacing: -0.01em; }
+  .account { position: relative; }
+  .avatar { width: 32px; height: 32px; border-radius: 50%; padding: 0; background: var(--accent-soft); color: var(--accent);
+            border: 0; font-weight: 700; }
+  .menu { position: absolute; right: 0; top: 40px; z-index: 10; min-width: 200px; padding: var(--s3) var(--s4);
+          box-shadow: var(--shadow-pop); }
+  .menu .who { font-weight: 600; margin-bottom: 6px; }
+  .menu button { padding-left: 0; }
+  .soon-tag { align-self: flex-start; margin-top: 6px; font-size: 11px; font-weight: 600; padding: 1px 8px;
+              border-radius: 999px; background: var(--sidebar); color: var(--text-2); }
   .center { flex: 1; display: grid; place-items: center; align-content: center; gap: 8px; text-align: center; padding: var(--s4); }
   .first h1 { margin-top: 16px; }
   .pulse { width: 56px; height: 56px; border-radius: 50%; background: var(--accent); justify-self: center;
@@ -133,7 +153,7 @@
   @keyframes pulse { 0%, 100% { transform: scale(0.8); opacity: 0.5; } 50% { transform: scale(1); opacity: 1; } }
   main { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 360px; gap: var(--s4); padding: var(--s4); }
   .mapcol { display: flex; flex-direction: column; min-height: 0; gap: var(--s3); }
-  .summary { display: flex; align-items: center; gap: var(--s3); }
+  .summary { display: flex; align-items: center; gap: var(--s3); padding: 0 var(--s1); }
   .mapbox { flex: 1; min-height: 360px; padding: 0; overflow: hidden; }
   .side { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--s3); }
   .side h3 { margin-top: var(--s2); }
@@ -146,6 +166,7 @@
   .insight.worth_a_look .dot { background: var(--warn); }
   .insight.action .dot { background: var(--negative); }
   .step { padding: 14px 16px; display: flex; flex-direction: column; gap: 2px; }
+  .insight:hover { box-shadow: var(--shadow-pop); }
   .step.soon { opacity: 0.85; }
   @media (max-width: 900px) {
     main { display: flex; flex-direction: column; overflow-y: auto; }

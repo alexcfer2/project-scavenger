@@ -82,8 +82,15 @@ def insights(s: Session, graph: dict, limit: int = 5) -> list[dict]:
                                f"{proto} sends passwords across your network unencrypted. Turn it off if you "
                                "don't need it, or use SSH or SFTP instead.", hits))
 
-    plain = [e for e, n in nodes.items() if n["category"] in ADMIN and 80 in ports.get(e, set())
-             and not (ports.get(e, set()) & HTTPS_PORTS)]
+    def only_plain_http(e: str) -> bool:
+        pages = s.scalars(select(Fact).where(Fact.entity_id == e, Fact.kind == "http_info", Fact.open.is_(True))).all()
+        if any(str(f.value.get("url", "")).startswith("https://") for f in pages):
+            return False  # it has an HTTPS page
+        if any(str(f.value.get("redirect", "")).startswith("https://") for f in pages):
+            return False  # port 80 just sends you to HTTPS
+        return not (ports.get(e, set()) & HTTPS_PORTS)
+
+    plain = [e for e, n in nodes.items() if n["category"] in ADMIN and 80 in ports.get(e, set()) and only_plain_http(e)]
     if plain:
         first = nodes[plain[0]]["name"]
         title = (f"{first}'s web page is reachable without HTTPS" if len(plain) == 1

@@ -147,3 +147,65 @@ async def reverse_dns(ips: Iterable[str], concurrency: int = 8, timeout: float =
     if missing:
         await asyncio.gather(*(one(ip) for ip in missing))
     return names
+
+
+# ---- web interfaces ------------------------------------------------------------------------------------
+WEB_PORTS = {80, 443, 2283, 3000, 5000, 5001, 8000, 8006, 8080, 8081, 8123, 8443, 8888, 9000, 9090, 9443, 32400}
+TLS_FIRST = {443, 5001, 8006, 8443, 9443}
+_TITLE = re.compile(rb"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
+
+
+@dataclass(frozen=True)
+class WebPage:
+    ip: str
+    port: int
+    url: str
+    status: int
+    title: str
+    server: str
+    redirect: str  # Location header, if it redirects
+
+
+async def _fetch(client, url: str, max_bytes: int = 65536):  # noqa: ANN001, ANN202
+    async with client.stream("GET", url) as r:
+        body = b""
+        async for chunk in r.aiter_bytes():
+            body += chunk
+            if len(body) >= max_bytes:
+                break
+        return r, body
+
+
+async def web_pages(targets: Iterable[tuple[str, int]], concurrency: int = 8, timeout: float = 3.0,
+                    limit: int = 256) -> list[WebPage]:
+    """Read only the home page of each web port: status, <title>, Server header and any redirect.
+
+    One GET per port, no redirects followed, no links, no forms: identification, not probing
+    (THREAT-MODEL.md §4.4). Certificates are not verified here because home devices use self-signed ones;
+    nothing is sent but a plain request.
+    """
+    import httpx
+
+    sem = asyncio.Semaphore(concurrency)
+    out: list[WebPage] = []
+
+    async def one(client, ip: str, port: int) -> None:  # noqa: ANN001
+        async with sem:
+            schemes = ("https", "http") if port in TLS_FIRST else ("http", "https")
+            for scheme in schemes:
+                url = f"{scheme}://{ip}:{port}/"
+                try:
+                    r, body = await asyncio.wait_for(_fetch(client, url), timeout + 1)
+                except Exception:  # noqa: BLE001  wrong scheme, TLS error, timeout: try the other / give up
+                    continue
+                m = _TITLE.search(body)
+                title = re.sub(r"\s+", " ", m.group(1).decode("utf-8", "replace")).strip() if m else ""
+                out.append(WebPage(ip, port, url, r.status_code, title[:200], r.headers.get("server", "")[:100],
+                                   r.headers.get("location", "")[:300] if 300 <= r.status_code < 400 else ""))
+                return
+
+    limits = httpx.Limits(max_connections=concurrency, max_keepalive_connections=0)
+    async with httpx.AsyncClient(verify=False, follow_redirects=False, timeout=timeout, limits=limits,  # noqa: S501
+                                 headers={"User-Agent": "Scavenger (homelab inventory)"}) as client:
+        await asyncio.gather(*(one(client, ip, port) for ip, port in list(targets)[:limit]))
+    return out

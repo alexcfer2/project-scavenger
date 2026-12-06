@@ -3,16 +3,17 @@
   import '@xyflow/svelte/dist/style.css';
   import DeviceNode from './DeviceNode.svelte';
   import NetworkNode from './NetworkNode.svelte';
+  import SectionNode from './SectionNode.svelte';
   import { layout } from '../lib/layout.js';
 
   let { graph, summary, highlight = new Set(), selected = null, onselect } = $props();
   let width = $state(window.innerWidth); // first layout already fits the screen (fitView runs once)
-  const nodeTypes = { device: DeviceNode, network: NetworkNode };
+  const nodeTypes = { device: DeviceNode, network: NetworkNode, section: SectionNode };
 
   let nodes = $state.raw([]);
   let edges = $state.raw([]);
   $effect(() => {
-    const l = layout(graph, summary, { highlight, selected, maxCols: width < 700 ? 2 : width < 1000 ? 4 : 6 });
+    const l = layout(graph, summary, { highlight, selected, maxCols: width < 700 ? 2 : width < 1100 ? 3 : 5 });
     nodes = l.nodes;
     edges = l.edges;
   });

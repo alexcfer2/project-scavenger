@@ -6,7 +6,7 @@ import ipaddress
 from sqlalchemy import select
 
 from scavenger.config import Config
-from scavenger.discovery.collectors import MdnsService, OpenPort, parse_arpsweep
+from scavenger.discovery.collectors import MdnsService, OpenPort, WebPage, parse_arpsweep
 from scavenger.discovery.scan import Scanner
 from scavenger.discovery.scopes import Segment, is_scannable, select_segments
 from scavenger.model.engine import Engine
@@ -66,11 +66,18 @@ class FakeNet:
     async def rdns(self, ips):  # noqa: ANN001
         return {"10.20.0.1": "router.lan"}
 
+    async def web(self, targets):  # noqa: ANN001
+        pages = {("10.20.0.1", 80): WebPage("10.20.0.1", 80, "http://10.20.0.1:80/", 301, "", "nginx",
+                                            "https://10.20.0.1/"),
+                 ("10.20.0.1", 443): WebPage("10.20.0.1", 443, "https://10.20.0.1:443/", 200, "Login | OPNsense",
+                                             "OPNsense", "")}
+        return [pages[t] for t in targets if t in pages]
+
 
 def make_scanner(net: FakeNet) -> Scanner:
     cfg = Config(mdns_seconds=1)
     return Scanner(cfg, Engine(open_store()), segments=lambda: [SEG], arp=net.arp, tcp=net.tcp, mdns=net.mdns,
-                   rdns=net.rdns)
+                   rdns=net.rdns, web=net.web)
 
 
 def test_scan_builds_the_map_with_zero_configuration():
@@ -81,7 +88,7 @@ def test_scan_builds_the_map_with_zero_configuration():
         g = build_graph(s)
         by_name = {n["name"]: n for n in g["nodes"]}
         assert by_name["router"]["category"] == "router"  # the gateway, whatever its ports
-        assert by_name["router"]["category_reason"] == "your network's gateway"
+        assert by_name["router"]["gateway"] is True
         assert by_name["pve1"]["category"] == "hypervisor"  # "pve1.local" tidied
         assert all(n["presence"] == "present" for n in g["nodes"])
         assert len(g["nodes"]) == 3  # the mDNS answer from another network was not recorded
@@ -109,3 +116,15 @@ def test_default_gateway_is_read_from_the_routing_table(tmp_path):
                      "eth0\t00000000\t0100140A\t0003\n"     # default via 10.20.0.1
                      "eth0\t0000140A\t00000000\t0001\n")    # the link route itself
     assert default_gateways(str(table)) == {"eth0": "10.20.0.1"}
+
+
+def test_web_pages_name_the_product_and_give_a_link():
+    sc = make_scanner(FakeNet())
+    asyncio.run(sc.run_once())
+    with sc.engine.sessions.begin() as s:
+        from scavenger.model.insights import insights
+        g = build_graph(s)
+        router = next(n for n in g["nodes"] if n["name"] == "router")
+        assert router["product"] == "OPNsense" and router["category"] == "router"
+        assert router["web_url"] == "https://10.20.0.1:443/"  # the HTTPS page, not the redirect
+        assert "admin-without-https" not in [i["rule"] for i in insights(s, g)]  # port 80 only redirects

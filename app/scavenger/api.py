@@ -17,6 +17,7 @@ from sqlalchemy import select
 
 from .auth import COOKIE, Accounts, RateLimiter, SetupCode, password_problem
 from .discovery.scan import Scanner
+from .model.classify import product, web_links
 from .model.graph import build_graph, display_name
 from .model.insights import insights, next_steps, summarise
 from .model.presence import presence
@@ -171,6 +172,8 @@ def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR) -> F
                                 and str(f.value.get("port", "")).isdigit()),
                 "services": sorted({str(f.value.get("type")) for f in facts if f.kind == "mdns_service"}),
                 "sources": sorted({src for f in facts for src in (f.sources or [])}),
+                "product": (found := product(s, ent.id)) and found[0],
+                "web": web_links(s, ent.id),
             }
 
     @app.get("/api/v1/runs", dependencies=signed_in)
