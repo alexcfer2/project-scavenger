@@ -81,12 +81,12 @@ def test_home_has_summary_insights_next_steps_and_map(env):
     claim(client, code)
     home = client.get("/api/v1/home").json()
     assert {k: home["summary"][k] for k in ("devices", "identified", "unknown", "networks", "wan")} == {
-        "devices": 3, "identified": 3, "unknown": 0, "networks": ["10.20.0.0/24"], "wan": None}
+        "devices": 4, "identified": 4, "unknown": 0, "networks": ["10.20.0.0/24"], "wan": None}  # incl. Scavenger
     rules = [i["rule"] for i in home["insights"]]
     assert "smart-devices-with-servers" in rules  # the camera shares the network with pve1
     assert "one-network" in rules
     assert [s["id"] for s in home["next_steps"]][:2] == ["connect-router", "connect-proxmox"]
-    assert len(home["graph"]["nodes"]) == 3
+    assert len(home["graph"]["nodes"]) == 4
     assert "default-src 'self'" in client.get("/api/v1/home").headers["Content-Security-Policy"]
 
 

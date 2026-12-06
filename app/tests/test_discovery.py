@@ -91,7 +91,9 @@ def test_scan_builds_the_map_with_zero_configuration():
         assert by_name["router"]["gateway"] is True
         assert by_name["pve1"]["category"] == "hypervisor"  # "pve1.local" tidied
         assert all(n["presence"] == "present" for n in g["nodes"])
-        assert len(g["nodes"]) == 3  # the mDNS answer from another network was not recorded
+        assert len(g["nodes"]) == 4  # 3 that answered + Scavenger itself; the mDNS answer from elsewhere is ignored
+        me = next(n for n in g["nodes"] if n["name"] == "10.20.0.5")
+        assert me["category_reason"] == "this is the machine Scavenger runs on"
         methods = {c.method: c.status for c in s.scalars(select(Coverage)).all()}
         assert methods == {"arp-sweep": "ok", "tcp-connect": "ok"}
 
