@@ -1,6 +1,6 @@
-# Scavenger — concept v0.2 (draft, 2026-12-06)
+# Scavenger — concept v0.3 (draft, 2026-12-06)
 
-Status: **concept**, decisions D1–D9 recorded (section 8). Next: Phase 0 ([STACK-DECISION.md](STACK-DECISION.md) §4).
+Status: **concept**, decisions D1–D13 recorded (section 9). Next: core model + schema (P0.2).
 
 ## 1. What it is
 
@@ -16,20 +16,52 @@ automatically, lets you design the **target topology** you want, and shows the *
 - Does the network look like I designed it? What's missing, unexpected, or in the wrong place?
 
 Prior art and why this is worth building: [LANDSCAPE.md](LANDSCAPE.md). In short: auto-topology exists
-(Scanopy); open-source, homelab-sized target-vs-actual gap analysis doesn't seem to.
+(Scanopy), but aimed at IT teams and complex to use; nothing is as simple as Scavenger aims to be, and
+homelab-sized target-vs-actual gap analysis doesn't seem to exist.
 
-## 2. Principles
+## 2. Experience: minimum steps, only value (founder, 2026-12-06)
+
+The product image, in the founder's words: *install, create account, first run gives you a basic map with
+already some insights. Then it tells you what next steps would be for extra detail, in an easy way. All very
+Apple-like. Minimum steps and options. Just value-add information.*
+
+**First run, in about five minutes:**
+
+1. **Install:** one command (`docker compose up -d`). No config file to edit.
+2. **Create account:** one screen (name, password).
+3. **First scan starts by itself:** Scavenger detects its own network and scans it with methods that need no
+   credentials. A progress view shows devices appearing.
+4. **Your map, with a few insights:** the network drawn automatically, plus 3–5 plain-language insights, e.g.
+   - "28 devices on your network. 4 we couldn't identify yet."
+   - "Your router's admin page is reachable without HTTPS."
+   - "2 cameras share the network with your computers."
+   - "1 new device appeared since the last scan."
+5. **Next steps, one at a time:** short cards, each with what you get and how long it takes:
+   - "Name 4 unknown devices (2 min): get a complete inventory."
+   - "Connect Proxmox (1 min): see which VMs and containers run where."
+   - "Connect your router (2 min): see every VLAN and device, not just this network."
+   - "Design how you want it (5 min): Scavenger will tell you when reality drifts."
+
+**Rules that follow:**
+
+- **Zero configuration to get value.** Every setting has a sensible default and is out of sight.
+- **Insights, not data dumps.** Show what matters; raw data is one click deeper, never the first thing.
+- **Every next step states its value and effort** before asking for anything (especially credentials).
+- **One thing at a time.** No dashboards of 20 widgets, no settings pages up front.
+- **Every screen passes the test: would a newcomer know what to do next?**
+
+## 3. Principles
 
 1. **Read-only.** Scavenger never changes a device, service or config. It only looks.
-2. **Configurable scope.** Subnets, schedule, methods and port lists are all config. Default for this lab: all
-   subnets, active probing every hour (D2).
+2. **Zero config, configurable underneath.** Defaults work out of the box (own network, hourly, gentle
+   methods); subnets, schedule, methods and port lists can be changed, but nobody has to (D2).
 3. **Explicit access.** Works with zero credentials; each read-only credential unlocks documented extra facts
    ([ACCESS.md](ACCESS.md)). The UI shows which facts came from which source and what a missing credential hides.
 4. **Explainable.** Every fact records its source and time ("ARP sweep, 2026-12-06 10:14").
 5. **Simulated lab for development and tests**, real network for the running instance.
 6. **No secrets in the repo**; credentials encrypted at rest.
 
-## 3. Discovery
+## 4. Discovery
 
 Collectors are plug-ins, each with a tier and a credential requirement:
 
@@ -43,7 +75,7 @@ Collectors are plug-ins, each with a tier and a credential requirement:
 Full matrix of what each gives and why: [ACCESS.md](ACCESS.md). Out of scope: vulnerability scanning,
 OS fingerprinting, credential guessing.
 
-## 4. Model: actual and target
+## 5. Model: actual and target
 
 Both topologies use **one data model**, so they can be compared:
 
@@ -56,7 +88,7 @@ Both topologies use **one data model**, so they can be compared:
 **Actual** = merged collector output, rebuilt every scan, with history.
 **Target** = designed by the user: drawn on the canvas, or started by "adopt actual as target" and then edited.
 
-## 5. Gap analysis
+## 6. Gap analysis
 
 Each scan compares actual to target and lists gaps:
 
@@ -71,27 +103,25 @@ Each scan compares actual to target and lists gaps:
 Gaps can be accepted (update target), ignored (with reason), or left open. Later: change digest by email,
 webhook, HA sensor.
 
-## 6. Shape
+## 7. Shape
 
-- **Deployment:** Docker container (Compose) in a Proxmox LXC (`nesting=1`), host networking + `NET_RAW`.
-  Optional probe mode of the same image for other VLANs.
-- **Stack (proposed, D9):** Python backend (FastAPI), scheduler, SQLite by default (Postgres optional);
-  web UI with a graph canvas (e.g. Cytoscape.js or React Flow) for both auto-layout and target editing.
-- **Config:** one YAML file + UI settings: subnets, schedules, port lists, collectors, credentials.
-- **API:** JSON API for everything the UI does; export as JSON/Mermaid; later NetBox/Diode export.
+- **Deployment:** one Docker Compose file (in a Proxmox LXC, VM or Pi), host networking + `NET_RAW`.
+- **Stack (D9, D11):** Python/FastAPI, SQLite, Svelte + Svelte Flow; see [STACK-DECISION.md](STACK-DECISION.md).
+- **Config:** UI first; a YAML file exists for those who want it.
+- **API:** JSON API for everything the UI does; export as JSON/Mermaid; later NetBox export.
 
-## 7. MVP plan
+## 8. MVP plan (revised around the first run)
 
-1. **M1 Model + simulated lab:** data model, fixture lab mirroring this homelab's shape, merger, tests.
-2. **M2 Discovery:** tier 1–2 collectors (ARP, ping/TCP sweeps, ports, banners, mDNS, rDNS) + Proxmox collector;
-   hourly scheduler; Docker image.
-3. **M3 Actual topology page:** auto-laid-out graph, inventory table, per-fact source, scan history.
-4. **M4 Target topology:** "adopt actual as target", edit on the canvas, save versions.
-5. **M5 Gaps:** comparison engine + gap list + gap highlighting on the graph.
+1. **M1 Model + simulated lab:** observations, identity, typed graph, coverage; fixture lab; tests.
+2. **M2 Zero-config discovery:** detect own network; ARP/ping/TCP sweeps, mDNS, rDNS; hourly scheduler;
+   Docker image.
+3. **M3 First run:** install → account → automatic first scan → map + insights engine (3–5 insights).
+4. **M4 Next steps:** guided cards; naming unknown devices; Proxmox connection as the first integration.
+5. **M5 Target and gaps:** "design how you want it" from the current map; gaps with coverage.
 
-After MVP: router/SNMP/Docker/HA collectors, VLAN probes, notifications, NetBox export.
+After MVP: router/SNMP/Docker/HA integrations, notifications, community features.
 
-## 8. Decisions
+## 9. Decisions
 
 | # | Decision | Answer (2026-12-06) |
 |---|---|---|
@@ -107,3 +137,4 @@ After MVP: router/SNMP/Docker/HA collectors, VLAN probes, notifications, NetBox 
 | D10 | Where it runs (dev) | Dedicated Proxmox LXC with Docker, created by the founder 2026-12-06 |
 | D11 | Look and frontend | Razão look and feel (2026-12-06): [DESIGN-LANGUAGE.md](DESIGN-LANGUAGE.md). Frontend **Svelte + Svelte Flow** + ELK.js (2026-12-06), replacing React + React Flow, to share components with Razão |
 | D12 | Community | Third pillar; opt-in community features through a central server (separate service): [COMMUNITY.md](COMMUNITY.md) |
+| D13 | Experience | Apple-like first run: install, account, automatic map with insights, then guided next steps; minimum steps and options (2026-12-06). Scanopy judged too complex for this audience: build Scavenger (P0.1 done) |

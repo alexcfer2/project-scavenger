@@ -27,7 +27,10 @@ tool appears to be the open space.** Unverified: based on project READMEs and ve
    on raw discovery. A Diode-compatible export could make Scavenger useful to NetBox users too.
 3. **Licence:** pick early (D8). AGPL-3.0 (like Scanopy) protects against closed SaaS forks; MIT/Apache-2.0 is
    easier for adoption.
-4. Before the MVP: install Scanopy in the lab for an hour to see what it already does well (proposed task).
+4. **Done 2026-12-06:** Scanopy run in the dev lab. Rich (L2 via LLDP/SNMP, VLANs, Proxmox/Docker/UniFi,
+   digests) but aimed at IT teams: Postgres + server + privileged daemon, many concepts and options. Founder's
+   verdict: way too complex for homelab hobbyists. **Decision: build Scavenger**, competing on simplicity
+   (first-run insights, guided next steps), target-vs-actual gaps, and community knowledge.
 
 Sources: [netvisor-io/netvisor](https://github.com/netvisor-io/netvisor),
 [Scanopy README](https://cdn.jsdelivr.net/gh/scanopy/scanopy@main/README.md),
