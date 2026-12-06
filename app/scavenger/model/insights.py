@@ -188,7 +188,8 @@ def next_steps(graph: dict, connected: set[str] = frozenset()) -> list[dict]:
     if "opnsense" not in connected:
         steps.append(NextStep("connect-router", "Connect your router",
                               "See every network and device, not just this one", 2, available=True))
-    if any(n["category"] == "hypervisor" for n in nodes):
-        steps.append(NextStep("connect-proxmox", "Connect Proxmox", "See which VMs and containers run where", 1))
+    if any(n["category"] == "hypervisor" for n in nodes) and "proxmox" not in connected:
+        steps.append(NextStep("connect-proxmox", "Connect Proxmox", "See which VMs and containers run where", 1,
+                              available=True))
     steps.append(NextStep("design", "Design how you want it", "Scavenger will tell you when reality drifts", 5))
     return [asdict(x) for x in steps]

@@ -56,6 +56,7 @@ export function layout(graph, summary, { highlight = new Set(), selected = null,
   const members = nets.map(() => []);
   for (const n of live) {
     if (n === gateway) continue;
+    if (n.type === 'guest' && !(n.networks ?? []).length) continue; // stopped VMs: listed on their host's panel
     const i = nets.findIndex((net) => (n.networks ?? []).includes(net.scope));
     members[i < 0 ? 0 : i].push(n);
   }
@@ -106,11 +107,6 @@ export function layout(graph, summary, { highlight = new Set(), selected = null,
   }
   nodes.push(...children); // parents before children
 
-  const ids = new Set(nodes.map((n) => n.id));
-  for (const e of graph.edges) {
-    if (e.type === 'HOSTS' && ids.has(e.src) && ids.has(e.dst)) {
-      edges.push({ id: `h-${e.src}-${e.dst}`, source: e.src, target: e.dst, class: 'hosts' });
-    }
-  }
+  // Which host runs a VM or container is shown on the card ("LXC on proxmox"), not as lines across the map.
   return { nodes, edges };
 }

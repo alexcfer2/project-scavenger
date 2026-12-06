@@ -43,11 +43,13 @@ class Scanner:
                  mdns: Callable[[float], Awaitable[list[collectors.MdnsService]]] = collectors.mdns_browse,
                  rdns: Callable[..., Awaitable[dict[str, str]]] = collectors.reverse_dns,
                  web: Callable[..., Awaitable[list[collectors.WebPage]]] = collectors.web_pages,
-                 router: Callable[[str, dict[str, str]], object] | None = None):
+                 router: Callable[[str, dict[str, str]], object] | None = None,
+                 hypervisor: Callable[[str], object] | None = None):
         self.config, self.engine = config, engine
         self._segments, self._arp, self._tcp, self._mdns, self._rdns = segments, arp, tcp, mdns, rdns
         self._web = web
         self._router = router  # router_sync.sync bound to its engine and vault, when a router is connected
+        self._hypervisor = hypervisor  # hypervisor_sync.sync, likewise
         self.status = ScanStatus()
         self._lock = asyncio.Lock()
         self._wake = asyncio.Event()
@@ -84,6 +86,8 @@ class Scanner:
                     for scope_id, ips in result.targets.items():
                         total += len(ips)
                         await self._check_ports(run, Scope(kind="segment", id=scope_id), ips, f"network {scope_id}")
+            if self._hypervisor is not None:
+                await self._safe(asyncio.to_thread(self._hypervisor, run), None)
             st.devices_found = total
             return run
         finally:

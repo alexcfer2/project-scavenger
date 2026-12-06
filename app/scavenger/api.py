@@ -17,7 +17,7 @@ from sqlalchemy import select
 
 from .auth import COOKIE, Accounts, RateLimiter, SetupCode, password_problem
 from .discovery.scan import Scanner
-from .integrations import opnsense
+from .integrations import opnsense, proxmox
 from .model.classify import product, web_links
 from .model.graph import build_graph, display_name
 from .model.insights import insights, next_steps, summarise
@@ -41,13 +41,31 @@ class OPNsenseIn(BaseModel):
     secret: str = Field(min_length=1, max_length=256)
 
 
+class ProxmoxIn(BaseModel):
+    url: str = Field(min_length=1, max_length=200)
+    token_id: str = Field(min_length=3, max_length=200)
+    secret: str = Field(min_length=1, max_length=256)
+
+
 class LoginIn(BaseModel):
     username: str = Field(min_length=1, max_length=80)
     password: str = Field(min_length=1, max_length=256)
 
 
+def hosted_guests(s, host_id: str) -> list[dict]:  # noqa: ANN001
+    """Every VM and container Proxmox lists on this host, running or not (stopped ones aren't on the map)."""
+    ident = s.scalars(select(IdentifierRow).where(IdentifierRow.entity_id == host_id, IdentifierRow.active.is_(True),
+                                                  IdentifierRow.type == "integration_id")).first()
+    row = s.get(Integration, "proxmox")
+    if ident is None or row is None or not ident.value.startswith("pve-node/"):
+        return []
+    node = ident.value.split("/", 1)[1]
+    guests = [g for g in (row.state or {}).get("guests", []) if g.get("node") == node]
+    return sorted(guests, key=lambda g: (g.get("status") != "running", str(g.get("name"))))
+
+
 def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vault: Vault | None = None,
-               opnsense_transport=None) -> FastAPI:  # noqa: ANN001  (test hook: an httpx transport)
+               opnsense_transport=None, proxmox_transport=None) -> FastAPI:  # noqa: ANN001  (test hook: an httpx transport)
     app = FastAPI(title="Scavenger", version="0.1.0", docs_url=None, redoc_url=None, openapi_url=None)
     sessions = scanner.engine.sessions
     accounts = Accounts(sessions)
@@ -221,6 +239,64 @@ def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vaul
             raise HTTPException(400, status["error"])
         return status
 
+    # ---- integrations: Proxmox ---------------------------------------------------------------------
+    def proxmox_status() -> dict:
+        with sessions.begin() as s:
+            row = s.get(Integration, "proxmox")
+            graph = build_graph(s)
+            hv = next((n for n in graph["nodes"] if n["category"] == "hypervisor"), None)
+            addr = None
+            if hv:
+                ip = s.scalars(select(IdentifierRow).where(IdentifierRow.entity_id == hv["id"],
+                                                           IdentifierRow.type == "ipv4",
+                                                           IdentifierRow.active.is_(True))).first()
+                addr = f"https://{ip.value}:8006" if ip else None
+            if row is None:
+                return {"connected": False, "suggested_url": addr}
+            state = row.state or {}
+            guests = state.get("guests", [])
+            return {"connected": True, "url": row.url, "suggested_url": addr,
+                    "fingerprint": opnsense.fingerprint(row.cert_pem) if row.cert_pem else None,
+                    "nodes": state.get("nodes", []), "guests": len(guests),
+                    "running": sum(1 for g in guests if g.get("status") == "running"),
+                    "checked_at": row.checked_at, "error": row.error}
+
+    @app.get("/api/v1/integrations/proxmox", dependencies=signed_in)
+    def get_proxmox() -> dict:
+        return proxmox_status()
+
+    @app.post("/api/v1/integrations/proxmox", dependencies=signed_in)
+    def connect_proxmox(body: ProxmoxIn) -> dict:
+        if vault is None:
+            raise HTTPException(503, "Credential storage isn't available.")
+        try:
+            client = proxmox.Client(body.url, body.token_id, body.secret, transport=proxmox_transport)
+            try:
+                found = client.check()
+            finally:
+                client.close()
+        except proxmox.ProxmoxError as e:
+            raise HTTPException(400, str(e)) from e
+        if not found["nodes"]:
+            raise HTTPException(400, "The token works but can't see anything yet. Give the user and the token "
+                                     "the PVEAuditor role on / (Datacenter → Permissions).")
+        with sessions.begin() as s:
+            row = s.get(Integration, "proxmox") or Integration(kind="proxmox")
+            row.url, row.cert_pem, row.capabilities = client.url, client.cert_pem, found
+            row.secret = vault.encrypt({"token_id": body.token_id.strip(), "secret": body.secret.strip()}, "proxmox")
+            row.checked_at, row.error = now(), None
+            s.add(row)
+        scanner.trigger()  # show the VMs and containers straight away
+        return proxmox_status()
+
+    @app.delete("/api/v1/integrations/proxmox", dependencies=signed_in)
+    def disconnect_proxmox() -> dict:
+        with sessions.begin() as s:
+            row = s.get(Integration, "proxmox")
+            if row:
+                s.delete(row)
+        return {"connected": False}
+
     @app.delete("/api/v1/integrations/opnsense", dependencies=signed_in)
     def disconnect_opnsense() -> dict:
         with sessions.begin() as s:
@@ -264,6 +340,8 @@ def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vaul
                 "sources": sorted({src for f in facts for src in (f.sources or [])}),
                 "product": (found := product(s, ent.id)) and found[0],
                 "web": web_links(s, ent.id),
+                "host": next((n.get("host") for n in build_graph(s)["nodes"] if n["id"] == ent.id), None),
+                "guests": hosted_guests(s, ent.id),
             }
 
     @app.get("/api/v1/runs", dependencies=signed_in)

@@ -12,7 +12,7 @@
   <div class="text">
     <div class="name" title={data.name}>{data.name}</div>
     {#if internet && data.sub}<div class="kind" class:warn={data.warn}>{data.sub}</div>{/if}
-    {#if !internet}<div class="kind">{data.product && data.product.toLowerCase() !== data.name.toLowerCase() ? data.product : label(data.category)}{data.presence === 'stale' ? ' · not seen lately' : ''}</div>{/if}
+    {#if !internet}<div class="kind">{data.product && data.product.toLowerCase() !== data.name.toLowerCase() ? data.product : label(data.category)}{data.host ? ` · ${data.host.kind ?? 'VM'} on ${data.host.name}` : ''}{data.presence === 'stale' ? ' · not seen lately' : ''}</div>{/if}
   </div>
   <Handle type="source" position={Position.Bottom} isConnectable={false} />
 </div>

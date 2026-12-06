@@ -1,0 +1,92 @@
+"""Turn Proxmox's inventory into observations: the host(s), and which VMs and containers run on them.
+
+A guest is matched to the device the network scan already found by its MAC address, so a container seen on
+the network and listed by Proxmox becomes one thing: "immich-lxc, LXC 105 on proxmox".
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import UTC, datetime
+
+from sqlalchemy import select
+
+from ..model.engine import Engine
+from ..model.observations import Identifier, IdType, Kind, Observation, Scope
+from ..model.store import IdentifierRow, Integration, now
+from ..vault import Vault
+from . import proxmox
+
+log = logging.getLogger("scavenger.proxmox")
+SCOPE = Scope(kind="integration", id="proxmox")
+CLUSTER = "proxmox"
+
+
+def _address_scope(engine: Engine, ip: str) -> str | None:
+    """The scope under which the network scan knows this address, so both sources agree on it."""
+    with engine.sessions() as s:
+        row = s.scalars(select(IdentifierRow).where(IdentifierRow.type == "ipv4", IdentifierRow.value == ip,
+                                                    IdentifierRow.active.is_(True))).first()
+        return row.scope if row else None
+
+
+def node_subject(engine: Engine, node: str, networks: list[dict]) -> list[Identifier]:
+    subject = [Identifier(type=IdType.INTEGRATION_ID, value=f"pve-node/{node}", scope=CLUSTER)]
+    for iface in networks:
+        ip = str(iface.get("address") or "")
+        if ip and (scope := _address_scope(engine, ip)):
+            subject.append(Identifier(type=IdType.IPV4, value=ip, scope=scope))
+    return subject
+
+
+def sync(engine: Engine, vault: Vault, run: str, transport=None) -> dict | None:  # noqa: ANN001
+    with engine.sessions() as s:
+        row = s.get(Integration, "proxmox")
+        if row is None:
+            return None
+        url, secret, pem = row.url, row.secret, row.cert_pem
+    t = datetime.now(UTC)
+    try:
+        cred = vault.decrypt(secret, "proxmox")
+        client = proxmox.Client(url, cred["token_id"], cred["secret"], cert_pem=pem, transport=transport)
+        try:
+            inv = client.inventory()
+        finally:
+            client.close()
+    except (proxmox.ProxmoxError, ValueError, KeyError) as e:
+        log.warning("proxmox sync failed: %s", e)
+        with engine.sessions.begin() as s:
+            s.get(Integration, "proxmox").error = str(e)
+        return None
+
+    base = dict(collector="proxmox", collector_version="0.1.0", run=run, observed_at=t, scope=SCOPE)
+    obs = []
+    for n in inv["nodes"]:
+        name = str(n.get("node", ""))
+        obs.append(Observation(**base, subject=node_subject(engine, name, inv["node_networks"].get(name, [])),
+                               kind=Kind.HOST_SEEN, data={"name": name}))
+        obs.append(Observation(**base, subject=node_subject(engine, name, [])[:1], kind=Kind.NAME,
+                               data={"name": name, "source": "proxmox"}))
+    guests = []
+    for g in inv["guests"]:
+        vmid, node = str(g.get("vmid")), str(g.get("node"))
+        macs = [n["mac"] for n in g.get("nics", []) if n.get("mac")]
+        subject = [Identifier(type=IdType.PROXMOX_VMID, value=vmid, scope=CLUSTER)]
+        subject += [Identifier(type=IdType.MAC, value=m) for m in macs[:8]]
+        kind = "LXC" if g.get("type") == "lxc" else "VM"
+        info = {"name": g.get("name") or g.get("hostname") or f"{kind} {vmid}", "status": g.get("status"),
+                "kind": kind, "vmid": int(vmid) if vmid.isdigit() else vmid, "node": node,
+                "host": [{"type": "integration_id", "value": f"pve-node/{node}", "scope": CLUSTER}]}
+        obs.append(Observation(**base, subject=subject, kind=Kind.GUEST if kind == "VM" else Kind.CONTAINER,
+                               data=info))
+        guests.append({k: v for k, v in info.items() if k != "host"} | {"macs": macs})
+    results = engine.ingest(obs)
+    ambiguous = sum(1 for r in results if r.ambiguous)
+    engine.record_coverage(run, SCOPE.id, "proxmox", "ok", ["guest_placement"], t)
+    with engine.sessions.begin() as s:
+        row = s.get(Integration, "proxmox")
+        row.state = {"nodes": [str(n.get("node")) for n in inv["nodes"]], "guests": guests,
+                     "synced_at": t.isoformat()}
+        row.checked_at, row.error = now(), None
+    log.info("proxmox sync: %d nodes, %d guests (%d ambiguous)", len(inv["nodes"]), len(guests), ambiguous)
+    return {"nodes": len(inv["nodes"]), "guests": len(guests)}

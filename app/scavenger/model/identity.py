@@ -138,6 +138,9 @@ def resolve(session: Session, obs: Observation) -> Resolution:
         if auth:
             target = next(iter(auth))
             res = Resolution(target)
+        elif not strong and len(weak) == 1 and not _has_active(session, next(iter(weak)), Strength.AUTHORITATIVE):
+            target = next(iter(weak))  # an authoritative source states this is its own address
+            res = Resolution(target)
         elif not strong:
             res = create(provisional=False)
             target = res.entity_id

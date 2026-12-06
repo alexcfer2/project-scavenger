@@ -1,0 +1,120 @@
+"""Proxmox VE, read-only, through its REST API (docs/ACCESS.md).
+
+Authentication: an API token (`user@realm!tokenid` + secret) with the PVEAuditor role on `/`.
+TLS: the node's self-signed certificate is pinned on first connection, exactly like the router (opnsense.py):
+fetched without credentials, stored, and from then on the only certificate trusted.
+Only GET requests to a fixed list of paths are made.
+"""
+
+from __future__ import annotations
+
+import re
+import ssl
+
+import httpx
+
+from .opnsense import OPNsenseError as _Base  # same error semantics
+from .opnsense import fetch_certificate, normalise_url, pinned_context
+
+
+class ProxmoxError(_Base):
+    pass
+
+
+TOKEN_ID = re.compile(r"^[A-Za-z0-9._-]+@[A-Za-z0-9._-]+![A-Za-z0-9._-]+$")
+
+
+def check_token_id(token_id: str) -> str:
+    token_id = token_id.strip()
+    if not TOKEN_ID.match(token_id):
+        raise ProxmoxError("The token ID looks like user@realm!name, for example scavenger@pam!scavenger.")
+    return token_id
+
+
+class Client:
+    def __init__(self, url: str, token_id: str, secret: str, cert_pem: str | None = None,
+                 transport: httpx.BaseTransport | None = None, timeout: float = 8.0):
+        try:
+            self.url = normalise_url(url if re.search(r":\d+", url) else url.rstrip("/") + ":8006")
+        except _Base as e:
+            raise ProxmoxError("Use the address of the Proxmox web interface, like https://192.168.1.2:8006") from e
+        self.cert_pem = cert_pem
+        self.first = cert_pem is None
+        verify: ssl.SSLContext | bool = True
+        if self.url.startswith("https://") and transport is None:
+            if self.cert_pem is None:
+                try:
+                    self.cert_pem = fetch_certificate(self.url, timeout)
+                except _Base as e:
+                    raise ProxmoxError(f"Couldn't reach Proxmox at {self.url}.") from e
+            verify = pinned_context(self.cert_pem)
+        self.http = httpx.Client(
+            base_url=self.url, verify=verify, follow_redirects=False, timeout=timeout, transport=transport,
+            headers={"Authorization": f"PVEAPIToken={check_token_id(token_id)}={secret.strip()}",
+                     "User-Agent": "Scavenger (homelab inventory, read-only)"})
+
+    def close(self) -> None:
+        self.http.close()
+
+    def get(self, path: str) -> list | dict:
+        try:
+            r = self.http.get("/api2/json" + path)
+        except httpx.ConnectError as e:
+            if "CERTIFICATE_VERIFY_FAILED" in str(e) and not self.first:
+                raise ProxmoxError("Proxmox presented a different certificate than when it was connected, so "
+                                   "Scavenger didn't send the token. If you replaced it, connect again.") from e
+            raise ProxmoxError(f"Couldn't reach Proxmox at {self.url}.") from e
+        except httpx.HTTPError as e:
+            raise ProxmoxError(f"Couldn't reach Proxmox at {self.url}.") from e
+        if r.status_code == 401:
+            raise ProxmoxError("Proxmox didn't accept the token. Check the token ID and secret.")
+        if r.status_code == 403:
+            raise ProxmoxError("The token works but may not read this. Give the user and the token the "
+                               "PVEAuditor role on / (Datacenter → Permissions).")
+        if r.status_code != 200:
+            raise ProxmoxError(f"Proxmox answered {r.status_code}.")
+        return r.json().get("data") or []
+
+    def inventory(self) -> dict:
+        """Nodes, and every VM and container with its node, status and network cards."""
+        resources = self.get("/cluster/resources")
+        nodes = [r for r in resources if r.get("type") == "node"]
+        guests = [r for r in resources if r.get("type") in ("qemu", "lxc") and not r.get("template")]
+        for g in guests:
+            try:
+                cfg = self.get(f"/nodes/{g['node']}/{g['type']}/{int(g['vmid'])}/config")
+            except (ProxmoxError, KeyError, ValueError):
+                cfg = {}
+            g["nics"] = parse_nics(cfg if isinstance(cfg, dict) else {})
+            g["hostname"] = (cfg or {}).get("hostname") if isinstance(cfg, dict) else None
+        node_nics = {}
+        for n in nodes:
+            try:
+                node_nics[n["node"]] = self.get(f"/nodes/{n['node']}/network")
+            except (ProxmoxError, KeyError):
+                node_nics[n["node"]] = []
+        return {"nodes": nodes, "guests": guests, "node_networks": node_nics}
+
+    def check(self) -> dict:
+        inv = self.inventory()
+        return {"nodes": len(inv["nodes"]), "guests": len(inv["guests"]),
+                "running": sum(1 for g in inv["guests"] if g.get("status") == "running")}
+
+
+_NIC = re.compile(r"^net\d+$")
+_MAC = re.compile(r"([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})")
+
+
+def parse_nics(cfg: dict) -> list[dict]:
+    """`net0: virtio=BC:24:11:..,bridge=vmbr0,tag=10` (VM) or `name=eth0,hwaddr=..,ip=dhcp` (LXC)."""
+    out = []
+    for key, value in cfg.items():
+        if not _NIC.match(str(key)):
+            continue
+        parts = dict(p.split("=", 1) for p in str(value).split(",") if "=" in p)
+        mac = parts.get("hwaddr") or next((m.group(1) for m in [_MAC.search(str(value))] if m), None)
+        ip = parts.get("ip", "")
+        out.append({"id": key, "mac": mac.upper() if mac else None, "bridge": parts.get("bridge"),
+                    "vlan": int(parts["tag"]) if str(parts.get("tag", "")).isdigit() else None,
+                    "ip": ip.split("/")[0] if ip and ip not in ("dhcp", "manual") else None})
+    return out

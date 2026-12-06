@@ -1,7 +1,7 @@
 <script>
   import { api } from '../lib/api.js';
   import { ago, iconPath, label } from '../lib/devices.js';
-  let { id, onclose, onrouter } = $props();
+  let { id, onclose, onrouter, onproxmox, onopen } = $props();
 
   let d = $state(null);
   let error = $state('');
@@ -43,6 +43,23 @@
     {#if d.category === 'router'}
       <button class="ghost manage" onclick={onrouter}>Router connection ›</button>
     {/if}
+    {#if d.host}
+      <button class="ghost manage" onclick={() => onopen?.(d.host.id)}>
+        {d.host.kind ?? 'VM'} {d.host.vmid} on {d.host.name} ›</button>
+    {/if}
+    {#if d.category === 'hypervisor'}
+      {#if d.guests.length}
+        <h3 class="gh">Runs {d.guests.length} VMs and containers</h3>
+        <ul class="guests">
+          {#each d.guests as g (g.vmid)}
+            <li class:off={g.status !== 'running'}><span class="dot"></span>{g.name}
+              <span class="faint small">{g.kind} {g.vmid}{g.status !== 'running' ? ` · ${g.status}` : ''}</span></li>
+          {/each}
+        </ul>
+      {:else}
+        <button class="ghost manage" onclick={onproxmox}>Connect Proxmox to see its VMs and containers ›</button>
+      {/if}
+    {/if}
     <p class="why small muted">
       {#if d.category === 'unknown'}Scavenger couldn't tell what this is yet.
       {:else}Identified because {d.category_reason}.{/if}
@@ -70,7 +87,13 @@
   .head svg { width: 32px; height: 32px; fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-linecap: round;
               stroke-linejoin: round; flex: none; }
   .why { margin: 12px 0 16px; }
-  .manage { padding-left: 0; margin-top: 8px; }
+  .manage { padding-left: 0; margin-top: 8px; display: block; text-align: left; }
+  .gh { margin: 16px 0 8px; }
+  .guests { list-style: none; padding: 0; margin: 0 0 12px; display: flex; flex-direction: column; gap: 6px; }
+  .guests li { display: flex; align-items: baseline; gap: 8px; }
+  .guests .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--positive); flex: none; }
+  .guests li.off { color: var(--text-2); }
+  .guests li.off .dot { background: var(--text-3); }
   .links { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
   .open { display: flex; flex-direction: column; padding: 10px 14px; border-radius: var(--r-sm); border: 1px solid var(--line);
           text-decoration: none; color: var(--accent); font-weight: 600; }

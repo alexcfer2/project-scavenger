@@ -5,6 +5,7 @@
   import NetworkMap from '../components/NetworkMap.svelte';
   import Inspector from '../components/Inspector.svelte';
   import ConnectRouter from '../components/ConnectRouter.svelte';
+  import ConnectProxmox from '../components/ConnectProxmox.svelte';
 
   let { user, onlogout } = $props();
 
@@ -65,6 +66,7 @@
           <div class="small muted">Signed in as</div>
           <div class="who">{user.name}</div>
           <button class="ghost" onclick={() => { panel = 'connect-router'; selected = null; menu = false; }}>Router connection</button>
+          <button class="ghost" onclick={() => { panel = 'connect-proxmox'; selected = null; menu = false; }}>Proxmox connection</button>
           <button class="ghost danger" onclick={signOut}>Sign out</button>
         </div>
       {/if}
@@ -103,9 +105,13 @@
       <section class="side">
         {#if panel === 'connect-router'}
           <ConnectRouter onclose={() => (panel = null)} onchange={load} />
+        {:else if panel === 'connect-proxmox'}
+          <ConnectProxmox onclose={() => (panel = null)} onchange={load} />
         {:else if selected}
           <Inspector id={selected} onclose={() => (selected = null)}
-                     onrouter={() => { panel = 'connect-router'; selected = null; }} />
+                     onrouter={() => { panel = 'connect-router'; selected = null; }}
+                     onproxmox={() => { panel = 'connect-proxmox'; selected = null; }}
+                     onopen={(id) => (selected = id)} />
         {:else}
           <h3>What we noticed</h3>
           <div class="list">

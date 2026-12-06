@@ -36,7 +36,7 @@ def tidy(name: str) -> str:
 def display_name(s: Session, entity_id: str, label: str | None) -> str:
     if label:
         return label
-    facts = s.scalars(select(Fact).where(Fact.entity_id == entity_id, Fact.kind.in_(["name", "workload"]),
+    facts = s.scalars(select(Fact).where(Fact.entity_id == entity_id, Fact.kind.in_(["name", "guest", "container"]),
                                          Fact.open.is_(True)).order_by(Fact.last_seen.desc())).all()
     ranked = sorted(facts, key=lambda f: NAME_PREFERENCE.index(f.key) if f.key in NAME_PREFERENCE else 99)
     for f in ranked:
@@ -69,6 +69,15 @@ def build_graph(s: Session, at: datetime | None = None) -> dict:
                 Fact.entity_id == ent.id, Fact.kind == "host_seen", Fact.open.is_(True))).all()}),
         })
     live = {n["id"] for n in nodes}
+    names = {n["id"]: n["name"] for n in nodes}
+    for r in s.scalars(select(Relationship).where(Relationship.open.is_(True), Relationship.type == "HOSTS")).all():
+        guest = next((n for n in nodes if n["id"] == r.dst), None)
+        if guest and r.src in names:
+            workload = s.scalars(select(Fact).where(Fact.entity_id == r.dst, Fact.kind.in_(["guest", "container"]),
+                                                    Fact.open.is_(True))).first()
+            w = workload.value if workload else {}
+            guest["host"] = {"id": r.src, "name": names[r.src], "kind": w.get("kind"), "vmid": w.get("vmid"),
+                             "status": w.get("status")}
     edges = [
         {"type": r.type, "src": r.src, "dst": r.dst}
         for r in s.scalars(select(Relationship).where(Relationship.open.is_(True))).all()

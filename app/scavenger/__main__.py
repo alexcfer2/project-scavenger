@@ -14,7 +14,7 @@ from .api import create_app
 from .auth import Accounts, SetupCode
 from .config import from_env
 from .discovery.scan import Scanner
-from .integrations import router_sync
+from .integrations import hypervisor_sync, router_sync
 from .model.engine import Engine
 from .model.store import open_store
 from .vault import Vault
@@ -28,7 +28,8 @@ def main() -> None:
     engine = Engine(open_store(cfg.db_url))
     key_file = os.environ.get("SCAVENGER_MASTER_KEY_FILE") or str(cfg.data_dir / "keys" / "master.key")
     vault = Vault(Path(key_file))
-    scanner = Scanner(cfg, engine, router=lambda run, local: router_sync.sync(engine, vault, run, local))
+    scanner = Scanner(cfg, engine, router=lambda run, local: router_sync.sync(engine, vault, run, local),
+                      hypervisor=lambda run: hypervisor_sync.sync(engine, vault, run))
     setup = SetupCode(cfg.data_dir)
     log.info("Scavenger is starting. Open http://<this machine>:%d in your browser.", cfg.port)
     if not Accounts(engine.sessions).has_users():
