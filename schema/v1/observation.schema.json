@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/alexcfer2/project-scavenger/schema/v1/observation.schema.json",
+  "title": "Scavenger observation",
+  "description": "One thing a collector observed. Collectors emit observations; they never decide identity or write storage. See docs/MODEL.md §1.",
+  "type": "object",
+  "required": ["schema_version", "collector", "collector_version", "run", "observed_at", "scope", "subject", "kind", "data"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "collector": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_.-]{1,63}$", "description": "Collector identifier, e.g. 'arp-sweep', 'proxmox'." },
+    "collector_version": { "type": "string", "maxLength": 32 },
+    "probe": { "type": "string", "default": "local", "maxLength": 64, "description": "Instance or remote probe that ran the collector." },
+    "run": { "type": "string", "maxLength": 64, "description": "Scan run identifier, used for coverage." },
+    "observed_at": { "type": "string", "format": "date-time" },
+    "scope": {
+      "type": "object",
+      "description": "Where the observation is true. IP addresses are only meaningful within a scope.",
+      "required": ["kind", "id"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "enum": ["segment", "integration"] },
+        "id": { "type": "string", "maxLength": 128, "description": "Segment (e.g. interface + subnet) or integration instance id." }
+      }
+    },
+    "subject": {
+      "type": "array",
+      "description": "Identifiers the collector saw for the thing it describes.",
+      "minItems": 1,
+      "maxItems": 16,
+      "items": { "$ref": "#/$defs/identifier" }
+    },
+    "kind": {
+      "enum": ["host_seen", "address", "interface", "name", "port_open", "service", "mdns_service", "ssdp_device",
+               "dhcp_fingerprint", "http_info", "guest", "container", "link", "vlan_member", "route", "scan_coverage"]
+    },
+    "data": { "type": "object", "description": "Payload for the kind; per-kind schemas follow in v1.x." },
+    "confidence": { "type": "number", "minimum": 0, "maximum": 1, "default": 1 }
+  },
+  "$defs": {
+    "identifier": {
+      "type": "object",
+      "required": ["type", "value"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "enum": ["mac", "ipv4", "ipv6", "hostname", "dhcp_client_id", "mdns_instance", "serial",
+                           "proxmox_vmid", "container_id", "integration_id"] },
+        "value": { "type": "string", "maxLength": 256 },
+        "scope": { "type": "string", "maxLength": 128, "description": "For scoped identifiers, e.g. the Proxmox cluster for a VMID." }
+      }
+    }
+  }
+}

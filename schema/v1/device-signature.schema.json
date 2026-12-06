@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/alexcfer2/project-scavenger/schema/v1/device-signature.schema.json",
+  "title": "Scavenger device signature",
+  "description": "How a kind of device looks on the network, without identifying any particular device. Used for local learning and, if the user opts in, the community catalogue. Never contains full MACs, addresses, names or free text. See docs/MODEL.md §7.",
+  "type": "object",
+  "required": ["schema_version", "features", "category"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "features": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "oui": { "type": "string", "pattern": "^[0-9A-F]{2}:[0-9A-F]{2}:[0-9A-F]{2}$", "description": "First 3 bytes of a globally administered MAC only." },
+        "tcp_ports": { "type": "array", "items": { "type": "integer", "minimum": 1, "maximum": 65535 }, "uniqueItems": true, "maxItems": 64 },
+        "udp_ports": { "type": "array", "items": { "type": "integer", "minimum": 1, "maximum": 65535 }, "uniqueItems": true, "maxItems": 64 },
+        "mdns_types": { "type": "array", "items": { "type": "string", "pattern": "^_[a-z0-9-]{1,63}\\._(tcp|udp)$" }, "uniqueItems": true, "maxItems": 32 },
+        "ssdp_model": { "type": "string", "maxLength": 128, "description": "Manufacturer + model string, no serial or UUID." },
+        "dhcp_params": { "type": "string", "pattern": "^[0-9]{1,3}(,[0-9]{1,3}){0,63}$", "description": "DHCP option 55 parameter request list, comma-separated." },
+        "dhcp_vendor_class": { "type": "string", "maxLength": 128 },
+        "http_server": { "type": "string", "maxLength": 64, "description": "HTTP Server header product token only." }
+      }
+    },
+    "category": {
+      "enum": ["router", "switch", "access_point", "firewall", "hypervisor", "nas", "server", "computer", "phone",
+               "tablet", "tv_media", "camera", "smart_plug_switch", "sensor_hub", "printer", "game_console",
+               "speaker_assistant", "iot_other", "unknown"]
+    },
+    "make": { "type": "string", "maxLength": 64 },
+    "model": { "type": "string", "maxLength": 64 }
+  }
+}

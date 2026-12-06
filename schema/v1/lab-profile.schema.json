@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/alexcfer2/project-scavenger/schema/v1/lab-profile.schema.json",
+  "title": "Scavenger lab profile",
+  "description": "The only network summary a Scavenger instance can send to the community server, and only if the user opts in. Counts per device category; never addresses, MACs, names, labels, notes, credentials, topology or location. See docs/COMMUNITY.md §3.",
+  "type": "object",
+  "required": ["schema_version", "homelab", "generated_at", "devices", "network"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "homelab": { "type": "string", "pattern": "^[A-Za-z0-9_-]{16,128}$", "description": "Pseudonymous homelab key id; not linked to a person unless the user links it." },
+    "generated_at": { "type": "string", "format": "date", "description": "Date only." },
+    "devices": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "required": ["category", "count"],
+        "additionalProperties": false,
+        "properties": {
+          "category": { "$ref": "device-signature.schema.json#/properties/category" },
+          "count": { "type": "integer", "minimum": 1, "maximum": 10000 },
+          "address": { "enum": ["static", "dhcp_reserved", "dhcp", "mixed", "unknown"] },
+          "network_role": { "enum": ["main", "iot", "guest", "servers", "management", "dmz", "mixed", "unknown"] },
+          "internet": { "enum": ["allowed", "blocked", "unknown"] },
+          "services": {
+            "type": "array",
+            "items": { "enum": ["ssh", "telnet", "http", "https", "smb", "nfs", "ftp", "rdp", "vnc", "mqtt", "rtsp", "dns", "snmp", "upnp", "other"] },
+            "uniqueItems": true
+          }
+        }
+      }
+    },
+    "network": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "networks": { "type": "integer", "minimum": 1, "maximum": 256 },
+        "roles_present": {
+          "type": "array",
+          "items": { "enum": ["main", "iot", "guest", "servers", "management", "dmz"] },
+          "uniqueItems": true
+        },
+        "hypervisor": { "enum": ["proxmox", "esxi", "hyper-v", "xcp-ng", "unraid", "truenas", "other", "none"] }
+      }
+    }
+  }
+}

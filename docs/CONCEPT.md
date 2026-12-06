@@ -1,6 +1,6 @@
 # Scavenger — concept v0.3 (draft, 2026-12-06)
 
-Status: **concept**, decisions D1–D13 recorded (section 9). Next: core model + schema (P0.2).
+Status: **concept**, decisions D1–D13 recorded (section 9). Core model drafted: [MODEL.md](MODEL.md). Next: resource spike (P0.3) and threat model (P0.4), then M1.
 
 ## 1. What it is
 
