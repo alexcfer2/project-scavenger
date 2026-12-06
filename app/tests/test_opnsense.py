@@ -309,3 +309,31 @@ def test_a_quiet_device_behind_the_router_is_never_called_gone(tmp_path, monkeyp
         later = next(n for n in build_graph(s, dt.datetime.now(dt.UTC) + dt.timedelta(days=2))["nodes"]
                      if n["name"] == "plug-kitchen")
         assert later["presence"] == "stale"  # after a day of silence: "not seen lately"
+
+
+def test_old_duplicates_of_the_router_are_folded_into_it(tmp_path):
+    from scavenger.integrations import router_sync
+    from scavenger.model.graph import build_graph
+    from scavenger.model.observations import Identifier, IdType, Kind, Observation, Scope
+    from tests.test_discovery import SEG
+    net = FakeNet()
+    sc = make_scanner(net)
+    asyncio.run(sc.run_once())
+    scope = "router:vlan030:10.30.0.0/24"
+    sc.engine.ingest([Observation(collector="opnsense", run="old", scope=Scope(kind="segment", id=scope),
+                                  subject=[Identifier(type=IdType.MAC, value="0c:11:22:00:0f:01"),
+                                           Identifier(type=IdType.IPV4, value="10.30.0.1", scope=scope)],
+                                  kind=Kind.HOST_SEEN)])  # how an earlier version recorded the router on IOT
+    vault = Vault(tmp_path / "master.key")
+    transport = httpx.MockTransport(fake_router)
+    caps = opnsense.Client("http://router.test", KEY, SECRET, transport=transport).check().capabilities
+    with sc.engine.sessions.begin() as s:
+        assert [n for n in build_graph(s)["nodes"] if n["name"] == "10.30.0.1"]
+        s.add(Integration(kind="opnsense", url="http://router.test", capabilities=caps,
+                          secret=vault.encrypt({"key": KEY, "secret": SECRET}, "opnsense")))
+    sc.engine.start_run("r2")
+    router_sync.sync(sc.engine, vault, "r2", {str(SEG.network): SEG.scope_id}, transport)
+    with sc.engine.sessions.begin() as s:
+        nodes = build_graph(s)["nodes"]
+        assert not [n for n in nodes if n["name"] == "10.30.0.1"]
+        assert len([n for n in nodes if n["gateway"]]) == 1

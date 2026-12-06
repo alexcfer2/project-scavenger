@@ -159,6 +159,7 @@ def sync(engine: Engine, vault: Vault, run: str, local_scopes: dict[str, str], t
             result.targets.setdefault(netw.scope, []).append(ip)
 
     engine.ingest(obs)
+    _fold_router_addresses(engine, own_ips - {""})
     for netw in result.networks:
         if "arp" in path:
             engine.record_coverage(run, netw.scope, "opnsense-arp", "ok", ["presence", "mac"], t)
@@ -196,3 +197,23 @@ def _router_hardware(client: opnsense.Client, info) -> dict | None:  # noqa: ANN
         elif key == "uptime" and isinstance(d, dict):
             out["uptime"] = str(d.get("uptime", ""))[:40] or None
     return out if len(out) > 1 else None
+
+
+def _fold_router_addresses(engine: Engine, own_ips: set[str]) -> None:
+    """The router has an address on every network. Anything previously recorded at one of those addresses is
+    the router itself: merge it into the gateway device."""
+    from sqlalchemy import select
+
+    from ..model.identity import Strength, _canonical, _has_active, merge
+    from ..model.store import Fact, IdentifierRow
+    with engine.sessions.begin() as s:
+        gateways = {_canonical(s, f.entity_id) for f in s.scalars(select(Fact).where(
+            Fact.kind == "route", Fact.open.is_(True))).all() if f.value.get("role") == "gateway"}
+        if len(gateways) != 1:
+            return
+        gateway = next(iter(gateways))
+        holders = {_canonical(s, r.entity_id) for r in s.scalars(select(IdentifierRow).where(
+            IdentifierRow.type == "ipv4", IdentifierRow.value.in_(sorted(own_ips)))).all()}
+        for other in sorted(holders - {gateway}):
+            if not _has_active(s, other, Strength.AUTHORITATIVE):
+                merge(s, gateway, other, "rule:router-address", "the router's own address on one of its networks")
