@@ -64,6 +64,7 @@
         <div class="menu card">
           <div class="small muted">Signed in as</div>
           <div class="who">{user.name}</div>
+          <button class="ghost" onclick={() => { panel = 'connect-router'; selected = null; menu = false; }}>Router connection</button>
           <button class="ghost danger" onclick={signOut}>Sign out</button>
         </div>
       {/if}
@@ -103,7 +104,8 @@
         {#if panel === 'connect-router'}
           <ConnectRouter onclose={() => (panel = null)} onchange={load} />
         {:else if selected}
-          <Inspector id={selected} onclose={() => (selected = null)} />
+          <Inspector id={selected} onclose={() => (selected = null)}
+                     onrouter={() => { panel = 'connect-router'; selected = null; }} />
         {:else}
           <h3>What we noticed</h3>
           <div class="list">
@@ -148,7 +150,7 @@
   .menu { position: absolute; right: 0; top: 40px; z-index: 10; min-width: 200px; padding: var(--s3) var(--s4);
           box-shadow: var(--shadow-pop); }
   .menu .who { font-weight: 600; margin-bottom: 6px; }
-  .menu button { padding-left: 0; }
+  .menu button { padding-left: 0; display: block; }
   .soon-tag { align-self: flex-start; margin-top: 6px; font-size: 11px; font-weight: 600; padding: 1px 8px;
               border-radius: 999px; background: var(--sidebar); color: var(--text-2); }
   .center { flex: 1; display: grid; place-items: center; align-content: center; gap: 8px; text-align: center; padding: var(--s4); }

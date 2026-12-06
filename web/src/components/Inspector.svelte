@@ -1,7 +1,7 @@
 <script>
   import { api } from '../lib/api.js';
   import { ago, iconPath, label } from '../lib/devices.js';
-  let { id, onclose } = $props();
+  let { id, onclose, onrouter } = $props();
 
   let d = $state(null);
   let error = $state('');
@@ -40,6 +40,9 @@
         {/each}
       </div>
     {/if}
+    {#if d.category === 'router'}
+      <button class="ghost manage" onclick={onrouter}>Router connection ›</button>
+    {/if}
     <p class="why small muted">
       {#if d.category === 'unknown'}Scavenger couldn't tell what this is yet.
       {:else}Identified because {d.category_reason}.{/if}
@@ -67,6 +70,7 @@
   .head svg { width: 32px; height: 32px; fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-linecap: round;
               stroke-linejoin: round; flex: none; }
   .why { margin: 12px 0 16px; }
+  .manage { padding-left: 0; margin-top: 8px; }
   .links { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
   .open { display: flex; flex-direction: column; padding: 10px 14px; border-radius: var(--r-sm); border: 1px solid var(--line);
           text-decoration: none; color: var(--accent); font-weight: 600; }
