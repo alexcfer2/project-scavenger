@@ -142,15 +142,16 @@ def insights(s: Session, graph: dict, limit: int = 5) -> list[dict]:
     return [asdict(i) for i in out[:limit]]
 
 
-def next_steps(graph: dict) -> list[dict]:
+def next_steps(graph: dict, connected: set[str] = frozenset()) -> list[dict]:
     nodes = [n for n in graph["nodes"] if n["presence"] in ("present", "stale")]
     unknown = sum(1 for n in nodes if n["category"] == "unknown")
     steps = []
     if unknown:
         steps.append(NextStep("name-devices", f"Name {_plural(unknown, 'unknown device')}",
                               "Get a complete inventory", 2))
-    steps.append(NextStep("connect-router", "Connect your router", "See every network and device, not just this one",
-                          2))
+    if "opnsense" not in connected:
+        steps.append(NextStep("connect-router", "Connect your router",
+                              "See every network and device, not just this one", 2, available=True))
     if any(n["category"] == "hypervisor" for n in nodes):
         steps.append(NextStep("connect-proxmox", "Connect Proxmox", "See which VMs and containers run where", 1))
     steps.append(NextStep("design", "Design how you want it", "Scavenger will tell you when reality drifts", 5))

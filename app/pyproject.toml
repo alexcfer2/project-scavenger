@@ -16,6 +16,7 @@ dependencies = [
   "zeroconf>=0.132,<1",
   "argon2-cffi>=23.1,<26",
   "httpx>=0.27,<1",
+  "cryptography>=42",
 ]
 
 [project.optional-dependencies]

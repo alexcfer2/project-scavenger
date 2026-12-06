@@ -174,6 +174,20 @@ class SessionRow(Base):
     last_seen: Mapped[datetime] = mapped_column(UTCDateTime(), default=now)
 
 
+class Integration(Base):
+    """A connected system (router, hypervisor). Credentials are encrypted (secrets.py); never returned by the API."""
+
+    __tablename__ = "integrations"
+    kind: Mapped[str] = mapped_column(String(32), primary_key=True)  # one per kind for now: "opnsense"
+    url: Mapped[str] = mapped_column(String(256))
+    secret: Mapped[str] = mapped_column(String(2048))  # encrypted JSON
+    cert_pem: Mapped[str | None] = mapped_column(String(8192))  # pinned certificate (trust on first use)
+    capabilities: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=now)
+    checked_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    error: Mapped[str | None] = mapped_column(String(512))
+
+
 def open_store(url: str = "sqlite://") -> sessionmaker[Session]:
     """Open (and create) the database. File databases use WAL and a busy timeout."""
     if url == "sqlite://":  # in-memory (tests): one shared connection, or each would see an empty DB

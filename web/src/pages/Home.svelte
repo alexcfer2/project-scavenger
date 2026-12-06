@@ -4,6 +4,7 @@
   import { ago } from '../lib/devices.js';
   import NetworkMap from '../components/NetworkMap.svelte';
   import Inspector from '../components/Inspector.svelte';
+  import ConnectRouter from '../components/ConnectRouter.svelte';
 
   let { user, onlogout } = $props();
 
@@ -12,6 +13,7 @@
   let selected = $state(null);
   let focus = $state(null); // the insight whose devices are highlighted
   let menu = $state(false);
+  let panel = $state(null); // e.g. 'connect-router'
   let timer;
 
   const highlight = $derived(new Set(focus?.entities ?? []));
@@ -93,12 +95,14 @@
         </div>
         <div class="mapbox card">
           <NetworkMap graph={home.graph} summary={home.summary} {highlight} {selected}
-                      onselect={(id) => { selected = id; if (id) focus = null; }} />
+                      onselect={(id) => { selected = id; if (id) { focus = null; panel = null; } }} />
         </div>
       </section>
 
       <section class="side">
-        {#if selected}
+        {#if panel === 'connect-router'}
+          <ConnectRouter onclose={() => (panel = null)} onchange={load} />
+        {:else if selected}
           <Inspector id={selected} onclose={() => (selected = null)} />
         {:else}
           <h3>What we noticed</h3>
@@ -119,11 +123,12 @@
           <h3>Next steps</h3>
           <div class="list">
             {#each home.next_steps as s (s.id)}
-              <div class="step card" class:soon={!s.available}>
+              <button class="step card" class:soon={!s.available} disabled={!s.available}
+                      onclick={() => { panel = s.id; selected = null; }}>
                 <div class="row"><span class="title grow">{s.title}</span><span class="small muted">{s.minutes} min</span></div>
                 <div class="small muted">{s.value}</div>
                 {#if !s.available}<span class="soon-tag">Soon</span>{/if}
-              </div>
+              </button>
             {/each}
           </div>
         {/if}
@@ -165,7 +170,11 @@
   .dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 6px; flex: none; background: var(--text-3); }
   .insight.worth_a_look .dot { background: var(--warn); }
   .insight.action .dot { background: var(--negative); }
-  .step { padding: 14px 16px; display: flex; flex-direction: column; gap: 2px; }
+  .step { padding: 14px 16px; display: flex; flex-direction: column; gap: 2px; text-align: left; width: 100%;
+          border: 1px solid transparent; }
+  .step:not(:disabled):hover { box-shadow: var(--shadow-pop); border-color: var(--accent); }
+  .step:disabled { cursor: default; color: inherit; }
+  .step .row { width: 100%; }
   .insight:hover { box-shadow: var(--shadow-pop); }
   .step.soon { opacity: 0.85; }
   @media (max-width: 900px) {

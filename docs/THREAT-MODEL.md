@@ -74,8 +74,12 @@ covered where they touch the app.
 
 ### 4.3 Credentials
 - Stored encrypted with **authenticated encryption** (AES-256-GCM via `cryptography`), per-record nonce.
-- **Master key outside the database:** generated at first run into `/config/master.key` (mode 600) or supplied
-  as a Docker secret. A copy of the database alone reveals nothing.
+- **Master key outside the database:** generated on first use into `/data/keys/master.key` (mode 600), or supplied
+  as a Docker secret via `SCAVENGER_MASTER_KEY_FILE`. A copy of the database alone reveals nothing. Each secret is
+  bound to its purpose (AES-GCM associated data), so one can't be swapped in for another.
+- **Self-signed router certificates are pinned before any credential is sent:** the certificate is fetched without
+  credentials, shown as a fingerprint, stored, and from then on it is the only one trusted (tested with a real
+  TLS handshake: the pinned certificate connects, any other is refused).
 - Honest limit, stated in the docs: encryption at rest does not protect credentials from a compromised
   running app; least-privilege tokens do. Every integration's setup page says exactly which read-only role to
   create ([ACCESS.md](ACCESS.md)).

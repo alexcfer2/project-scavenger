@@ -17,11 +17,13 @@ from sqlalchemy import select
 
 from .auth import COOKIE, Accounts, RateLimiter, SetupCode, password_problem
 from .discovery.scan import Scanner
+from .integrations import opnsense
 from .model.classify import product, web_links
 from .model.graph import build_graph, display_name
 from .model.insights import insights, next_steps, summarise
 from .model.presence import presence
-from .model.store import Coverage, Entity, Fact, IdentifierRow, Run, User
+from .model.store import Coverage, Entity, Fact, IdentifierRow, Integration, Run, User, now
+from .vault import Vault
 
 WEB_DIR = Path(__file__).parent / "web"
 
@@ -33,12 +35,19 @@ class SetupIn(BaseModel):
     password: str = Field(min_length=1, max_length=256)
 
 
+class OPNsenseIn(BaseModel):
+    url: str = Field(min_length=1, max_length=200)
+    key: str = Field(min_length=1, max_length=256)
+    secret: str = Field(min_length=1, max_length=256)
+
+
 class LoginIn(BaseModel):
     username: str = Field(min_length=1, max_length=80)
     password: str = Field(min_length=1, max_length=256)
 
 
-def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR) -> FastAPI:
+def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vault: Vault | None = None,
+               opnsense_transport=None) -> FastAPI:  # noqa: ANN001  (test hook: an httpx transport)
     app = FastAPI(title="Scavenger", version="0.1.0", docs_url=None, redoc_url=None, openapi_url=None)
     sessions = scanner.engine.sessions
     accounts = Accounts(sessions)
@@ -132,12 +141,69 @@ def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR) -> F
                 "last_finished": st.last_finished, "next_run": st.next_run,
                 "devices_found": st.devices_found, "segments": st.segments, "notes": st.notes}
 
+    def connected() -> set[str]:
+        with sessions() as s:
+            return set(s.scalars(select(Integration.kind)).all())
+
     @app.get("/api/v1/home", dependencies=signed_in)
     def home() -> dict:
         with sessions.begin() as s:
             graph = build_graph(s)
-            return {"summary": summarise(s, graph), "insights": insights(s, graph), "next_steps": next_steps(graph),
-                    "graph": graph, "scan": scan_status()}
+            return {"summary": summarise(s, graph), "insights": insights(s, graph),
+                    "next_steps": next_steps(graph, connected()), "graph": graph, "scan": scan_status()}
+
+    # ---- integrations: OPNsense ---------------------------------------------------------------------
+    def opnsense_status() -> dict:
+        with sessions.begin() as s:
+            row = s.get(Integration, "opnsense")
+            graph = build_graph(s)
+            gw = next((n for n in graph["nodes"] if n.get("gateway")), None)
+            suggested = (gw or {}).get("web_url") or ""
+            suggested = suggested.rstrip("/").replace(":443", "") if suggested.startswith("https://") else suggested
+            if row is None:
+                return {"connected": False, "suggested_url": suggested.rstrip("/"),
+                        "capabilities": {k: {"privilege": v[1], "gives": v[2]}
+                                         for k, v in opnsense.CAPABILITIES.items()}}
+            return {"connected": True, "url": row.url, "suggested_url": suggested.rstrip("/"),
+                    "fingerprint": opnsense.fingerprint(row.cert_pem) if row.cert_pem else None,
+                    "capabilities": row.capabilities, "checked_at": row.checked_at, "error": row.error}
+
+    @app.get("/api/v1/integrations/opnsense", dependencies=signed_in)
+    def get_opnsense() -> dict:
+        return opnsense_status()
+
+    @app.post("/api/v1/integrations/opnsense", dependencies=signed_in)
+    def connect_opnsense(body: OPNsenseIn) -> dict:
+        if vault is None:
+            raise HTTPException(503, "Credential storage isn't available.")
+        try:
+            client = opnsense.Client(body.url, body.key.strip(), body.secret.strip(), transport=opnsense_transport)
+            try:
+                check = client.check()
+            finally:
+                client.close()
+        except opnsense.OPNsenseError as e:
+            raise HTTPException(400, str(e)) from e
+        if not check.any_ok:
+            raise HTTPException(400, "OPNsense accepted the key, but it can't read anything yet. "
+                                     "Give the user the privileges listed below.")
+        caps = {k: {**v, "lease_path": check.lease_path} if k == "leases" else v
+                for k, v in check.capabilities.items()}
+        with sessions.begin() as s:
+            row = s.get(Integration, "opnsense") or Integration(kind="opnsense")
+            row.url, row.cert_pem, row.capabilities = client.url, check.cert_pem, caps
+            row.secret = vault.encrypt({"key": body.key.strip(), "secret": body.secret.strip()}, "opnsense")
+            row.checked_at, row.error = now(), None
+            s.add(row)
+        return opnsense_status()
+
+    @app.delete("/api/v1/integrations/opnsense", dependencies=signed_in)
+    def disconnect_opnsense() -> dict:
+        with sessions.begin() as s:
+            row = s.get(Integration, "opnsense")
+            if row:
+                s.delete(row)
+        return {"connected": False}
 
     @app.get("/api/v1/status", dependencies=signed_in)
     def get_status() -> dict:

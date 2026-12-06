@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 import uvicorn
 
@@ -14,6 +16,7 @@ from .config import from_env
 from .discovery.scan import Scanner
 from .model.engine import Engine
 from .model.store import open_store
+from .vault import Vault
 
 
 def main() -> None:
@@ -30,7 +33,8 @@ def main() -> None:
     else:
         setup.consume()
 
-    app = create_app(scanner, setup)
+    key_file = os.environ.get("SCAVENGER_MASTER_KEY_FILE") or str(cfg.data_dir / "keys" / "master.key")
+    app = create_app(scanner, setup, vault=Vault(Path(key_file)))
 
     @asynccontextmanager
     async def lifespan(_app):  # noqa: ANN001, ANN202
