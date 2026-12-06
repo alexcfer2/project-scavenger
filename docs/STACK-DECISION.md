@@ -52,7 +52,7 @@ Both reviewers accept the proposed stack with changes. Neither recommends a diff
 
 ## 4. Revised plan
 
-**Phase 0 (lean, about one work session each).** Status 2026-12-06: P0.1 done (build: Scanopy too complex, D13); P0.2 drafted ([MODEL.md](MODEL.md) + [schema](../schema/)); P0.3 done ([results](../spikes/p0-3-resources/RESULTS.md): ~62 MB, no scapy, non-root with a capability-marked discovery helper); P0.4 next.
+**Phase 0 (lean, about one work session each).** Status 2026-12-06: P0.1 done (build: Scanopy too complex, D13); P0.2 drafted ([MODEL.md](MODEL.md) + [schema](../schema/)); P0.3 done ([results](../spikes/p0-3-resources/RESULTS.md): ~62 MB, no scapy, non-root with a capability-marked discovery helper); P0.4 done ([THREAT-MODEL.md](THREAT-MODEL.md)). **Phase 0 complete; next M1.**
 
 - **P0.1 Scanopy check (build vs extend).** Run Scanopy in a lab container; compare against our
   differentiators (target design, gaps, coverage, provenance). Decide: build Scavenger, or contribute to Scanopy.
