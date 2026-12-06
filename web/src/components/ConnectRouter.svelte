@@ -76,6 +76,11 @@
     <div class="ok">✓ Connected to OPNsense</div>
     <div class="small muted mono">{st.url}</div>
     {#if st.fingerprint}<div class="small faint">Certificate pinned · {short(st.fingerprint)}</div>{/if}
+    {#if st.cert_expires && new Date(st.cert_expires) < new Date()}
+      <p class="note small">OPNsense's own web certificate expired on {new Date(st.cert_expires).toLocaleDateString()}.
+        Scavenger still trusts it because it's pinned, but your browser will warn you. You can create a new one in
+        OPNsense under System → Trust → Certificates; then connect Scavenger again.</p>
+    {/if}
     <h3>What Scavenger can read</h3>
     <ul class="caps">
       {#each Object.entries(st.capabilities) as [id, c] (id)}
@@ -138,6 +143,7 @@
   .left { padding-left: 0; }
   button.primary { width: 100%; padding: 10px; }
   .ok { color: var(--positive); font-weight: 600; margin-top: var(--s4); }
+  .note { background: var(--warn-soft); color: var(--warn); border-radius: var(--r-sm); padding: 10px 12px; margin: 10px 0 0; }
   .caps { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
   .caps li { display: flex; gap: 10px; }
   .mark { color: var(--positive); font-weight: 700; width: 12px; flex: none; }

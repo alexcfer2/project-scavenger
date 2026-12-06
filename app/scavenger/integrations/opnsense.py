@@ -70,12 +70,25 @@ def fetch_certificate(url: str, timeout: float = 8.0) -> str:
         raise OPNsenseError(f"Couldn't reach OPNsense at {url}.") from e
 
 
+NO_CHECK_TIME = 0x200000  # OpenSSL X509_V_FLAG_NO_CHECK_TIME
+
+
 def pinned_context(pem: str) -> ssl.SSLContext:
-    """Trust exactly this certificate (self-signed is fine), nothing else."""
+    """Trust exactly this certificate (self-signed is fine), nothing else.
+
+    Its dates are not checked: home routers' self-signed certificates often expire (OPNsense's default lasts about
+    13 months), and for a pinned certificate the trust comes from it being exactly this one. The expiry is shown
+    to the user instead.
+    """
     ctx = ssl.create_default_context(cadata=pem)
     ctx.check_hostname = False  # the pin is stronger than a name check, and home routers are reached by IP
-    ctx.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
+    ctx.verify_flags = ssl.VerifyFlags(int(ctx.verify_flags | ssl.VERIFY_X509_PARTIAL_CHAIN) | NO_CHECK_TIME)
     return ctx
+
+
+def certificate_expiry(pem: str):  # noqa: ANN201
+    from cryptography import x509
+    return x509.load_pem_x509_certificate(pem.encode()).not_valid_after_utc
 
 
 class Client:
@@ -83,6 +96,7 @@ class Client:
                  transport: httpx.BaseTransport | None = None, timeout: float = 8.0):
         self.url = normalise_url(url)
         self.cert_pem = cert_pem
+        self.first = cert_pem is None
         verify: ssl.SSLContext | bool = True
         if self.url.startswith("https://") and transport is None:
             if self.cert_pem is None:  # first connection: trust on first use, shown to the user
@@ -100,6 +114,9 @@ class Client:
             r = self.http.get(path)
         except httpx.ConnectError as e:
             if "CERTIFICATE_VERIFY_FAILED" in str(e):
+                if self.first:
+                    raise OPNsenseError("Scavenger couldn't verify OPNsense's certificate, so it didn't send the key. "
+                                        f"Details: {str(e)[:160]}") from e
                 raise OPNsenseError(
                     "OPNsense presented a different certificate than when it was connected, so Scavenger didn't "
                     "send the key. If you replaced the certificate, connect again.") from e

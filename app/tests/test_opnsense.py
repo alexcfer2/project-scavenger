@@ -104,7 +104,7 @@ def test_disconnect_forgets_the_key(client):
         assert s.scalars(select(Integration)).first() is None
 
 
-def _self_signed(tmp_path, name: str):
+def _self_signed(tmp_path, name: str, expired: bool = False):
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.hazmat.primitives.asymmetric import ec
@@ -112,7 +112,7 @@ def _self_signed(tmp_path, name: str):
 
     k = ec.generate_private_key(ec.SECP256R1())
     subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, name)])
-    t = dt.datetime.now(dt.UTC)
+    t = dt.datetime.now(dt.UTC) - (dt.timedelta(days=400) if expired else dt.timedelta(0))
     cert = (x509.CertificateBuilder().subject_name(subject).issuer_name(subject).public_key(k.public_key())
             .serial_number(x509.random_serial_number()).not_valid_before(t - dt.timedelta(minutes=1))
             .not_valid_after(t + dt.timedelta(days=365))
@@ -164,3 +164,11 @@ def test_pinned_certificate_is_the_only_one_trusted(tmp_path):
     assert len(fp) == 95 and fp.count(":") == 31
     assert _handshake(tmp_path, "router", router) is True  # the self-signed router certificate is accepted
     assert _handshake(tmp_path, "impostor", router) is False  # any other certificate is refused
+
+
+def test_expired_pinned_certificate_is_still_trusted_but_others_are_not(tmp_path):
+    router = _self_signed(tmp_path, "router", expired=True)  # like OPNsense's default after ~13 months
+    _self_signed(tmp_path, "impostor", expired=True)
+    assert opnsense.certificate_expiry(router) < dt.datetime.now(dt.UTC)
+    assert _handshake(tmp_path, "router", router) is True
+    assert _handshake(tmp_path, "impostor", router) is False

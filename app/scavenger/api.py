@@ -166,6 +166,7 @@ def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vaul
                                          for k, v in opnsense.CAPABILITIES.items()}}
             return {"connected": True, "url": row.url, "suggested_url": suggested.rstrip("/"),
                     "fingerprint": opnsense.fingerprint(row.cert_pem) if row.cert_pem else None,
+                    "cert_expires": opnsense.certificate_expiry(row.cert_pem) if row.cert_pem else None,
                     "capabilities": row.capabilities, "checked_at": row.checked_at, "error": row.error}
 
     @app.get("/api/v1/integrations/opnsense", dependencies=signed_in)
