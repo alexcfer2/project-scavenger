@@ -6,6 +6,7 @@ everything needs a signed-in session (HttpOnly, SameSite=Strict cookie).
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Annotated
 
@@ -18,6 +19,7 @@ from sqlalchemy import select
 from .auth import COOKIE, Accounts, RateLimiter, SetupCode, password_problem
 from .discovery.scan import Scanner
 from .integrations import opnsense, proxmox
+from .model import design as designs
 from .model.classify import CATEGORIES, apply_classification, learn_key, product, vendors_of, web_links
 from .model.graph import build_graph, display_name
 from .model.insights import insights, next_steps, summarise
@@ -52,6 +54,25 @@ class DeviceIn(BaseModel):
     category: str | None = Field(default=None, max_length=32)
 
 
+class DesignPatch(BaseModel):
+    roles: dict[str, str] | None = None
+    rules: dict[str, bool] | None = None
+
+
+class DesignAction(BaseModel):
+    key: str = Field(max_length=120)
+    action: str = Field(pattern=r"^(add|remove|update|ignore)$")
+
+
+class SwitchPorts(BaseModel):
+    count: int = Field(ge=1, le=64)
+    ports: dict[str, str | None] = Field(default_factory=dict)
+
+
+class DeviceExpect(BaseModel):
+    expect: str = Field(pattern=r"^(present|offline_ok|none)$")
+
+
 class LoginIn(BaseModel):
     username: str = Field(min_length=1, max_length=80)
     password: str = Field(min_length=1, max_length=256)
@@ -78,6 +99,18 @@ def hardware(s, entity_id: str) -> dict | None:  # noqa: ANN001
         info = (row.state or {}).get("node_info", {}).get(ident.value.split("/", 1)[1])
         return {"system": info} if info else None
     return None
+
+
+def device_design(s, entity_id: str) -> dict | None:  # noqa: ANN001
+    """How this device appears in the design: expected or not, and switch ports if it's a switch."""
+    from .model import design as designs
+    d = designs.current(s)
+    if d is None:
+        return None
+    data = d.data or {}
+    spec = next((v for k, v in data.get("devices", {}).items() if designs._resolve(s, k) == entity_id), None)
+    ports = data.get("ports", {}).get(entity_id)
+    return {"expect": (spec or {}).get("expect", "none"), "ports": ports}
 
 
 def hosted_guests(s, host_id: str) -> list[dict]:  # noqa: ANN001
@@ -191,12 +224,139 @@ def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vaul
         with sessions() as s:
             return set(s.scalars(select(Integration.kind)).all())
 
+    def design_findings(s, graph: dict, summary: dict) -> dict:  # noqa: ANN001
+        d = designs.current(s)
+        if d is None:
+            return {"exists": False}
+        g = {**graph, "network_names": summary.get("network_details", [])}
+        return {"exists": True, "version": d.version, "findings": designs.findings(s, g, d)}
+
     @app.get("/api/v1/home", dependencies=signed_in)
     def home() -> dict:
         with sessions.begin() as s:
             graph = build_graph(s)
-            return {"summary": summarise(s, graph), "insights": insights(s, graph),
-                    "next_steps": next_steps(graph, connected()), "graph": graph, "scan": scan_status()}
+            summary = summarise(s, graph)
+            design = design_findings(s, graph, summary)
+            steps = [st for st in next_steps(graph, connected()) if not (st["id"] == "design" and design["exists"])]
+            for st in steps:
+                if st["id"] == "design":
+                    st["available"] = True
+            return {"summary": summary, "insights": insights(s, graph), "next_steps": steps, "graph": graph,
+                    "scan": scan_status(), "design": design}
+
+    # ---- the design ----------------------------------------------------------------------------------
+    def design_view(s) -> dict:  # noqa: ANN001
+        d = designs.current(s)
+        graph = build_graph(s)
+        summary = summarise(s, graph)
+        nets = summary.get("network_details", [])
+        if d is None:
+            return {"exists": False, "roles": list(designs.ROLES)}
+        data = d.data or {}
+        history = s.scalars(select(designs.Design).order_by(designs.Design.version.desc()).limit(10)).all()
+        return {
+            "exists": True, "version": d.version, "created_at": d.created_at, "roles": list(designs.ROLES),
+            "networks": [{"scope": n["scope"], "name": n["name"] or n["subnet"], "subnet": n["subnet"],
+                          "role": data.get("networks", {}).get(n["scope"], {}).get("role", "other")} for n in nets],
+            "rules": [{"id": k, "title": v[0], "description": v[1], "enabled": bool(data.get("rules", {}).get(k))}
+                      for k, v in designs.RULES.items()],
+            "devices": len(data.get("devices", {})),
+            "findings": design_findings(s, graph, summary)["findings"],
+            "history": [{"version": h.version, "created_at": h.created_at, "note": h.note} for h in history],
+        }
+
+    @app.get("/api/v1/design", dependencies=signed_in)
+    def get_design() -> dict:
+        with sessions.begin() as s:
+            return design_view(s)
+
+    @app.post("/api/v1/design/adopt", dependencies=signed_in)
+    def adopt_design() -> dict:
+        with sessions.begin() as s:
+            graph = build_graph(s)
+            designs.adopt(s, graph, summarise(s, graph))
+            return design_view(s)
+
+    def change(s, note: str, fn) -> dict:  # noqa: ANN001
+        d = designs.current(s)
+        if d is None:
+            raise HTTPException(404, "Start your design first.")
+        data = json.loads(json.dumps(d.data or {}))
+        fn(data)
+        designs.save(s, data, note)
+        return design_view(s)
+
+    @app.patch("/api/v1/design", dependencies=signed_in)
+    def patch_design(body: DesignPatch) -> dict:
+        def apply(data: dict) -> None:
+            for scope, role in (body.roles or {}).items():
+                if role not in designs.ROLES:
+                    raise HTTPException(422, "Unknown network role.")
+                data.setdefault("networks", {}).setdefault(scope, {})["role"] = role
+            for rule, on in (body.rules or {}).items():
+                if rule not in designs.RULES:
+                    raise HTTPException(422, "Unknown rule.")
+                data.setdefault("rules", {})[rule] = bool(on)
+        with sessions.begin() as s:
+            return change(s, "Changed network roles or rules", apply)
+
+    @app.post("/api/v1/design/act", dependencies=signed_in)
+    def act_on_finding(body: DesignAction) -> dict:
+        kind, _, eid = body.key.partition(":")
+        with sessions.begin() as s:
+            graph = build_graph(s)
+            node = next((n for n in graph["nodes"] if n["id"] == eid), None)
+
+            def apply(data: dict) -> None:
+                devices = data.setdefault("devices", {})
+                if body.action == "ignore":
+                    data.setdefault("ignored", []).append(body.key)
+                elif body.action == "add" and node:
+                    devices[eid] = {"expect": "present", "network": (node.get("networks") or [None])[0],
+                                    "name": node["name"], "category": node["category"]}
+                elif body.action == "remove":
+                    for k in [k for k in devices if k == eid or designs._resolve(s, k) == eid]:
+                        del devices[k]
+                elif body.action == "update" and node:
+                    for k in [k for k in devices if k == eid or designs._resolve(s, k) == eid]:
+                        devices[k]["network"] = (node.get("networks") or [None])[0]
+                else:
+                    raise HTTPException(422, "That action doesn't apply here.")
+            notes = {"add": "Added a device", "remove": "Removed a device", "update": "Moved a device",
+                     "ignore": "Ignored a difference"}
+            return change(s, notes[body.action] + (f": {node['name']}" if node else ""), apply)
+
+    @app.post("/api/v1/design/devices/{entity_id}", dependencies=signed_in)
+    def expect_device(entity_id: str, body: DeviceExpect) -> dict:
+        with sessions.begin() as s:
+            graph = build_graph(s)
+            node = next((n for n in graph["nodes"] if n["id"] == entity_id), None)
+            if node is None:
+                raise HTTPException(404, "No such device.")
+
+            def apply(data: dict) -> None:
+                devices = data.setdefault("devices", {})
+                if body.expect == "none":
+                    devices.pop(entity_id, None)
+                else:
+                    spec = devices.setdefault(entity_id, {"network": (node.get("networks") or [None])[0],
+                                                          "name": node["name"], "category": node["category"]})
+                    spec["expect"] = body.expect
+            return change(s, f"Changed {node['name']} in the design", apply)
+
+    @app.put("/api/v1/design/ports/{switch_id}", dependencies=signed_in)
+    def set_ports(switch_id: str, body: SwitchPorts) -> dict:
+        with sessions.begin() as s:
+            graph = build_graph(s)
+            ids = {n["id"] for n in graph["nodes"]}
+            if switch_id not in ids:
+                raise HTTPException(404, "No such device.")
+            clean = {str(int(p)): e for p, e in body.ports.items()
+                     if str(p).isdigit() and 1 <= int(p) <= body.count and e in ids}
+
+            def apply(data: dict) -> None:
+                data.setdefault("ports", {})[switch_id] = {"count": body.count, "ports": clean}
+            return change(s, "Changed switch ports", apply)
 
     # ---- integrations: OPNsense ---------------------------------------------------------------------
     def opnsense_status() -> dict:
@@ -396,6 +556,7 @@ def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vaul
                 "label": ent.label, "user_category": ent.user_category,
                 "web": web_links(s, ent.id),
                 "hardware": hardware(s, ent.id),
+                "design": device_design(s, ent.id),
                 "host": next((n.get("host") for n in build_graph(s)["nodes"] if n["id"] == ent.id), None),
                 "guests": hosted_guests(s, ent.id),
             }

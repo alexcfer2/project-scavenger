@@ -7,6 +7,7 @@
   import ConnectRouter from '../components/ConnectRouter.svelte';
   import ConnectProxmox from '../components/ConnectProxmox.svelte';
   import EditDevice from '../components/EditDevice.svelte';
+  import DesignPanel from '../components/DesignPanel.svelte';
 
   let { user, onlogout } = $props();
 
@@ -118,6 +119,8 @@
           <ConnectRouter onclose={() => (panel = null)} onchange={load} />
         {:else if panel === 'connect-proxmox'}
           <ConnectProxmox onclose={() => (panel = null)} onchange={load} />
+        {:else if panel === 'design'}
+          <DesignPanel onclose={() => (panel = null)} onchange={load} onfocus={(f) => { focus = f; }} />
         {:else if panel === 'edit'}
           <EditDevice ids={editIds} onclose={() => (panel = null)} onchange={load} />
         {:else if selected}
@@ -125,8 +128,16 @@
                      onrouter={() => { panel = 'connect-router'; selected = null; }}
                      onproxmox={() => { panel = 'connect-proxmox'; selected = null; }}
                      onopen={(id) => (selected = id)}
-                     onedit={(id) => { editIds = [id]; panel = 'edit'; selected = null; }} />
+                     onedit={(id) => { editIds = [id]; panel = 'edit'; selected = null; }}
+                     nodes={home.graph.nodes} designExists={home.design?.exists} onchange={load} />
         {:else}
+          {#if home.design?.exists}
+            {@const n = home.design.findings.length}
+            <button class="design card" class:clean={!n} onclick={() => openStep('design')}>
+              <span class="title">{n ? `${n} ${n === 1 ? 'difference' : 'differences'} from your design` : '✓ Matches your design'}</span>
+              <span class="small muted">{n ? 'Missing, new or moved devices and broken rules' : `Design version ${home.design.version}`} ›</span>
+            </button>
+          {/if}
           <h3>What we noticed</h3>
           <div class="list">
             {#each home.insights as i (i.rule)}
@@ -198,6 +209,10 @@
   .step:disabled { cursor: default; color: inherit; }
   .step .row { width: 100%; }
   .insight:hover { box-shadow: var(--shadow-pop); }
+  .design { display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 14px 16px; width: 100%;
+            border: 1px solid transparent; border-left: 3px solid var(--warn); }
+  .design.clean { border-left-color: var(--positive); }
+  .design:hover { box-shadow: var(--shadow-pop); }
   .step.soon { opacity: 0.85; }
   @media (max-width: 900px) {
     main { display: flex; flex-direction: column; overflow-y: auto; }

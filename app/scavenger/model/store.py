@@ -219,6 +219,7 @@ def open_store(url: str = "sqlite://") -> sessionmaker[Session]:
             cur.execute("PRAGMA foreign_keys=ON")
             cur.close()
 
+    from . import design  # noqa: F401  registers the designs table
     Base.metadata.create_all(engine)
     _add_missing_columns(engine)
     return sessionmaker(engine, expire_on_commit=False)
