@@ -65,3 +65,15 @@ Both reviewers accept the proposed stack with changes. Neither recommends a diff
 Then the MVP as planned: **M1** model + identity + reconciliation on the simulated lab (this is the reviewers'
 spike B made real) → **M2** discovery → **M3** actual topology page (with the 500-node benchmark) → **M4**
 target design → **M5** gaps with coverage.
+
+## 5. Two components, one repository (2026-12-06)
+
+| Component | What | Stack | Runs |
+|---|---|---|---|
+| `app/` | Scavenger, the self-hosted product | Python/FastAPI + SQLite + Svelte (S1–S8) | In each homelab (Docker) |
+| `hub/` | Scavenger Community server | TypeScript on Cloudflare Workers + D1 + R2 | Cloudflare, run by the founder |
+| `schema/` | The contract between them: lab profile, device signature, tips, notes (versioned JSON Schema) | JSON Schema → Pydantic + TS types | Shared |
+
+One monorepo while small: the shared schema stays in step, one issue tracker, one licence (AGPL-3.0 for both).
+Separate releases and deployments. Split into two repos only if contributors or release cadence demand it.
+Build order: `app/` first; `hub/` v1 is a static file of recommendations and device catalogue.

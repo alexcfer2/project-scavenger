@@ -92,8 +92,23 @@ link out to existing communities (r/homelab, forums) instead of replacing them.
 | # | Decision | Answer (2026-12-06) |
 |---|---|---|
 | C1 | Three pillars; common ≠ recommended | Agreed |
-| C2 | Hub hosting | Cloudflare proposed: Workers (API) + D1 (database) + R2 (files). Founder asked whether it suits a server talking to clients: yes (see chat); awaiting OK |
-| C3 | Name | **Reopened**: rethink the product name now it is a community product (founder suggested "Homelabbers") |
+| C2 | Hub hosting | **Cloudflare** (2026-12-06): Workers (API, TypeScript) + D1 (database) + R2 (files) + Queues/Cron |
+| C3 | Name | Keep **Scavenger** for now (2026-12-06). No network/homelab product of that name found; some unrelated software trademarks exist, check before launch |
 | C4 | Identity | Own user accounts; each homelab gets an ID on the server. Security design delegated to Claude (to write: HUB-SECURITY.md) |
-| C5 | Moderation | Clarified in chat; awaiting answer |
+| C5 | Moderation | Founder moderates at launch. Design a path for trusted contributors to become moderators by community decision (§8) |
 | C6 | Legal first | Yes: privacy policy and legal entity before hub v2 receives any data |
+
+## 8. Moderation design (direction, 2026-12-06)
+
+Founder moderates at first; the system should let the community grow its own moderators. Proven models:
+**Discourse trust levels** (automatic levels earned by reading, posting and being marked helpful; higher levels
+can flag, edit, recategorise) and **Stack Exchange** (reputation unlocks privileges; moderators elected).
+
+Proposed:
+1. **Trust levels 0–3**, earned automatically: new → member (can post) → regular (flags count more, can edit
+   tags) → trusted (can hide spam immediately, pending review).
+2. **Moderators** chosen from trusted users by **community vote**, confirmed by the founder; term-based,
+   removable by the same process.
+3. **Assisted queue:** automatic filters and AI triage sort reports; humans decide. Every moderation action is
+   logged and visible to other moderators.
+4. **Appeals** go to a different moderator or the founder.
