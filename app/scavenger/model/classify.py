@@ -20,20 +20,33 @@ class Rule:
     confidence: float
     reason: str
     ports: frozenset[int] = frozenset()  # all must be open
+    any_ports: frozenset[int] = frozenset()  # at least one must be open
     mdns: frozenset[str] = frozenset()  # any must be advertised
+    without: frozenset[int] = frozenset()  # none of these may be open
+    only: bool = False  # `ports` must be exactly the open ports
+    role: str = ""  # a role fact, e.g. "gateway"
 
 
+WEB = frozenset({80, 443, 3000, 8080, 8443, 9000})
+
+# First match wins: specific before generic.
 RULES = [
+    Rule("router", 0.95, "your network's gateway", role="gateway"),
     Rule("hypervisor", 0.9, "Proxmox web interface (port 8006)", ports=frozenset({8006})),
-    Rule("camera", 0.8, "video streaming (RTSP, port 554)", ports=frozenset({554})),
+    Rule("nas", 0.8, "file sharing and a NAS web interface (ports 445, 5000)", ports=frozenset({445}),
+         any_ports=frozenset({5000, 5001})),
     Rule("printer", 0.85, "advertises printing",
          mdns=frozenset({"_ipp._tcp", "_printer._tcp", "_pdl-datastream._tcp"})),
     Rule("tv_media", 0.8, "advertises casting", mdns=frozenset({"_googlecast._tcp", "_airplay._tcp", "_raop._tcp"})),
-    Rule("server", 0.75, "Home Assistant", mdns=frozenset({"_home-assistant._tcp"})),
-    Rule("server", 0.7, "Home Assistant web interface (port 8123)", ports=frozenset({8123})),
-    Rule("nas", 0.7, "file sharing and a NAS web interface (ports 445, 5000)", ports=frozenset({445, 5000})),
-    Rule("iot_other", 0.5, "speaks MQTT only (port 1883)", ports=frozenset({1883})),
-    Rule("router", 0.6, "DNS and a web interface (ports 53, 80)", ports=frozenset({53, 80})),
+    Rule("server", 0.8, "Home Assistant", mdns=frozenset({"_home-assistant._tcp"})),
+    Rule("server", 0.75, "Home Assistant web interface (port 8123)", ports=frozenset({8123})),
+    Rule("camera", 0.75, "video streaming (RTSP, port 554)", ports=frozenset({554}), without=frozenset({22, 445})),
+    Rule("server", 0.7, "DNS server (port 53)", ports=frozenset({53})),
+    Rule("iot_other", 0.5, "speaks MQTT only (port 1883)", ports=frozenset({1883}), only=True),
+    Rule("server", 0.6, "MQTT broker (port 1883)", ports=frozenset({1883})),
+    Rule("server", 0.5, "runs web services", ports=frozenset({22}), any_ports=WEB),
+    Rule("server", 0.4, "Linux or Unix machine reachable by SSH", ports=frozenset({22})),
+    Rule("server", 0.35, "runs web services", any_ports=WEB),
 ]
 
 
@@ -43,7 +56,8 @@ def signature(s: Session, entity_id: str) -> dict:
                     if f.kind == "port_open" and str(f.value.get("port", "")).isdigit()})
     mdns = sorted({str(f.value.get("type", "")).removesuffix(".local.").removesuffix(".") for f in facts
                    if f.kind == "mdns_service"})
-    return {"tcp_ports": ports, "mdns_types": [m for m in mdns if m]}
+    roles = sorted({str(f.value.get("role")) for f in facts if f.kind == "route" and f.value.get("role")})
+    return {"tcp_ports": ports, "mdns_types": [m for m in mdns if m], "roles": roles}
 
 
 def classify(s: Session, entity_id: str) -> tuple[str, float, str]:
@@ -53,11 +67,21 @@ def classify(s: Session, entity_id: str) -> tuple[str, float, str]:
     if ent.type == "guest":
         return "server", 0.6, "virtual machine or container on a hypervisor"
     sig = signature(s, entity_id)
-    ports, mdns = set(sig["tcp_ports"]), set(sig["mdns_types"])
+    ports, mdns, roles = set(sig["tcp_ports"]), set(sig["mdns_types"]), set(sig["roles"])
     for rule in RULES:
+        if rule.role and rule.role not in roles:
+            continue
         if rule.ports and not rule.ports <= ports:
             continue
+        if rule.only and ports != rule.ports:
+            continue
+        if rule.any_ports and not (rule.any_ports & ports):
+            continue
         if rule.mdns and not (rule.mdns & mdns):
+            continue
+        if rule.without & ports:
+            continue
+        if not (rule.role or rule.ports or rule.any_ports or rule.mdns):
             continue
         return rule.category, rule.confidence, rule.reason
     return "unknown", 0.0, "not enough information yet"

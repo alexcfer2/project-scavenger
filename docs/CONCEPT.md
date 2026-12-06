@@ -1,6 +1,6 @@
 # Scavenger — concept v0.3 (draft, 2026-12-06)
 
-Status: **concept**, decisions D1–D13 recorded (section 9). Core model drafted: [MODEL.md](MODEL.md). Phase 0 complete; M1 done (engine + simulated lab, 20 tests). Next: M2 zero-config discovery.
+Status: **concept**, decisions D1–D13 recorded (section 9). Core model drafted: [MODEL.md](MODEL.md). Phase 0 complete; M1 and M2 done (`docker compose up -d` scans by itself). Next: M3 first run.
 
 ## 1. What it is
 
@@ -114,7 +114,7 @@ webhook, HA sensor.
 
 1. **M1 Model + simulated lab:** observations, identity, typed graph, coverage; fixture lab; tests. *Done 2026-12-06 (20 tests).*
 2. **M2 Zero-config discovery:** detect own network; ARP/ping/TCP sweeps, mDNS, rDNS; hourly scheduler;
-   Docker image.
+   Docker image. *Done 2026-12-06: first real scan found and recognised 14 of 16 devices.*
 3. **M3 First run:** install → account → automatic first scan → map + insights engine (3–5 insights).
 4. **M4 Next steps:** guided cards; naming unknown devices; Proxmox connection as the first integration.
 5. **M5 Target and gaps:** "design how you want it" from the current map; gaps with coverage.
@@ -134,7 +134,7 @@ After MVP: router/SNMP/Docker/HA integrations, notifications, community features
 | D7 | Name | Scavenger, for now |
 | D8 | Licence | AGPL-3.0 (app), Apache-2.0 (schema). Contributions under a CLA (2026-12-06, replaces DCO) so contributions may also be used in the owner's other services |
 | D9 | Stack | Approved 2026-12-06 after ChatGPT + Gemini reviews: [STACK-DECISION.md](STACK-DECISION.md), incl. lean Phase 0 |
-| D10 | Where it runs (dev) | Dedicated Proxmox LXC with Docker, created by the founder 2026-12-06 |
+| D10 | Where it runs (dev) | Dedicated Proxmox LXC with Docker, created by the founder 2026-12-06. Delivered as `compose.yaml` (founder, 2026-12-06) |
 | D11 | Look and frontend | Razão look and feel (2026-12-06): [DESIGN-LANGUAGE.md](DESIGN-LANGUAGE.md). Frontend **Svelte + Svelte Flow** + ELK.js (2026-12-06), replacing React + React Flow, to share components with Razão |
 | D12 | Community | Third pillar; opt-in community features through a central server (separate service): [COMMUNITY.md](COMMUNITY.md) |
 | D13 | Experience | Apple-like first run: install, account, automatic map with insights, then guided next steps; minimum steps and options (2026-12-06). Scanopy judged too complex for this audience: build Scavenger (P0.1 done) |

@@ -29,7 +29,7 @@ Image (python:3.12-slim + deps incl. scapy): 198 MB uncompressed.
 | Raw socket without `NET_RAW` | Refused (as intended) |
 | Root in container, `NET_RAW` only | Works |
 | Non-root user, `NET_RAW` in container, plain python | Refused (Docker doesn't give non-root users capabilities) |
-| Non-root user, `NET_RAW` in container, **separate python copy with file capability `cap_net_raw+ep`** | **Works**, also with `no-new-privileges` |
+| Non-root user, `NET_RAW` in container, **separate python copy with file capability `cap_net_raw+ep`** | **Works**, also with `no-new-privileges`, *but only because Docker launched it directly; see correction below* |
 | Same capped binary, container without `NET_RAW` | Refused at exec |
 
 ## Conclusions
@@ -46,3 +46,9 @@ Image (python:3.12-slim + deps incl. scapy): 198 MB uncompressed.
 6. **Unprivileged Proxmox LXC + Docker + host networking works** for all of the above.
 
 Gotcha found: raw ARP replies don't populate the kernel ARP table; use the replies themselves.
+
+**Correction (M2, 2026-12-06):** with `no-new-privileges`, a capability-marked program started *by another
+process inside the container* does not get its capability; the test above passed only because Docker started
+the program itself. Scavenger therefore runs without `no-new-privileges`, with setuid/setgid bits removed from
+the image and `NET_RAW` as the only capability (THREAT-MODEL.md §3). The helper is also a small C program now,
+not a capability-marked Python, so a compromised app can't run arbitrary code with `NET_RAW`.

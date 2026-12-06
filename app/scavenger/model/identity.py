@@ -177,8 +177,15 @@ def resolve(session: Session, obs: Observation) -> Resolution:
             return create(provisional=True)
         return Resolution(cand)
 
-    # 4. Only new strong/medium identifiers: a new entity.
+    # 4. Only new strong/medium identifiers. If the address belongs to a provisional entity known only by its
+    #    address (e.g. heard on mDNS before the ARP sweep saw it), this is that entity becoming firm. Otherwise
+    #    (the address's holder has its own MAC or name: DHCP gave the address to someone new) a new entity.
     if by_strength[Strength.STRONG] or by_strength[Strength.MEDIUM]:
+        if len(weak) == 1:
+            cand = next(iter(weak))
+            if session.get(Entity, cand).provisional and not _has_active(session, cand, Strength.STRONG) \
+                    and not _has_active(session, cand, Strength.MEDIUM):
+                return Resolution(cand)
         return create(provisional=True)
 
     # 5. Only weak (IP): attach to the entity currently holding the address, else a provisional entity.

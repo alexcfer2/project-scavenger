@@ -83,6 +83,9 @@ def network_scan(lab: Lab, run: str, at: datetime, skip: set[str] = frozenset())
             out.append(Observation(collector="arp-sweep", run=run, observed_at=at, scope=SEGMENT,
                                    subject=_seg_subject(d, mac, ip), kind=Kind.HOST_SEEN))
         ip_only = [Identifier(type=IdType.IPV4, value=d.ip, scope=SEGMENT.id)]
+        if d.key == "router":  # the segment's default gateway, as read from the routing table
+            out.append(Observation(collector="routes", run=run, observed_at=at, scope=SEGMENT, subject=ip_only,
+                                   kind=Kind.ROUTE, data={"key": "role", "role": "gateway"}))
         for port in d.ports:
             out.append(Observation(collector="tcp-connect", run=run, observed_at=at, scope=SEGMENT,
                                    subject=ip_only, kind=Kind.PORT_OPEN, data={"proto": "tcp", "port": port}))

@@ -189,3 +189,33 @@ def test_file_database_uses_wal(tmp_path):
     h2 = Harness(f"sqlite:///{db}")  # reopen: data persisted
     with h2.sessions() as s:
         assert len(live_entities(s)) == 11
+
+
+def test_device_heard_on_mdns_before_arp_becomes_one_device(h):
+    from scavenger.sim.lab import SEGMENT as SEG
+    ip = [Identifier(type=IdType.IPV4, value="10.20.0.20", scope=SEG.id)]
+    h.engine.start_run("early", h.at(0))
+    h.engine.ingest([Observation(collector="mdns", run="early", observed_at=h.at(0), scope=SEG, subject=ip,
+                                 kind=Kind.MDNS_SERVICE, data={"type": "_smb._tcp", "name": "nas"})])
+    h.scan()
+    with h.sessions() as s:
+        assert len(live_entities(s)) == 11  # the mDNS-only entity was adopted, not duplicated
+        nas = entity_for(s, "mac", "0C:11:22:00:00:20")
+        assert s.scalars(select(Fact).where(Fact.entity_id == nas, Fact.kind == "mdns_service")).first()
+
+
+def test_nas_with_surveillance_port_is_a_nas_not_a_camera(h):
+    h.lab.change("nas", ports=(80, 443, 445, 554, 5000))
+    h.scan()
+    with h.sessions() as s:
+        g = build_graph(s, h.at(1))
+        assert node(g, entity_for(s, "mac", "0C:11:22:00:00:20"))["category"] == "nas"
+
+
+def test_mqtt_broker_is_a_server_but_a_bare_mqtt_device_is_iot(h):
+    h.lab.change("pi-a", ports=(22, 1883, 8080))
+    h.scan()
+    with h.sessions() as s:
+        g = build_graph(s, h.at(1))
+        assert node(g, entity_for(s, "mac", "DC:A6:32:00:00:60"))["category"] == "server"
+        assert node(g, entity_for(s, "mac", "0C:77:88:00:00:70"))["category"] == "iot_other"

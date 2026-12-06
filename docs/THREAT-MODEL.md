@@ -43,8 +43,15 @@ covered where they touch the app.
    capabilities. Only the discovery helper holds `NET_RAW`, and it accepts a small set of typed jobs
    (sweep CIDR X with method Y at rate Z) from the app, validated against the configured scope. A bug in the
    web app cannot turn the helper into a general packet tool.
-2. **Container:** `cap_drop: ALL`, `cap_add: NET_RAW`, `no-new-privileges`, non-root user, memory limit,
-   read-only root filesystem with writable `/data` only (target for M2).
+2. **Container:** `cap_drop: ALL`, `cap_add: NET_RAW`, non-root user (10001), memory limit, read-only root
+   filesystem with writable `/data` only. The ARP helper is a small C program carrying the file capability
+   `cap_net_raw+ep`; it validates its own arguments (private ranges only, /16–/30, networks the interface is on,
+   1–1000 pps).
+   *Found in M2:* `no-new-privileges` cannot be used: it stops any program started inside the container from
+   gaining file capabilities, so the helper would never work (it only worked when Docker launched it directly,
+   which is how the P0.3 spike passed). Instead, the image has **no setuid/setgid programs** (removed and
+   checked at build), and the container's capability bounding set is `NET_RAW` only, so nothing in the
+   container can ever hold more than that.
 3. **No Docker socket.** The Docker integration only via a restricted socket proxy allowing read-only GETs.
 
 ## 4. Threats and mitigations

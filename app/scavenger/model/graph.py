@@ -12,20 +12,31 @@ from .engine import live_entities
 from .presence import presence
 from .store import Fact, IdentifierRow, Relationship
 
+LOCAL_SUFFIXES = (".localdomain", ".local", ".lan", ".home", ".home.arpa", ".internal")
+NAME_PREFERENCE = ("name/dns", "name/mdns")  # DNS names are usually chosen by people; mDNS ones often aren't
+
+
+def tidy(name: str) -> str:
+    for suffix in LOCAL_SUFFIXES:
+        if name.lower().endswith(suffix) and len(name) > len(suffix):
+            return name[: -len(suffix)]
+    return name
+
 
 def display_name(s: Session, entity_id: str, label: str | None) -> str:
     if label:
         return label
-    for kind in ("name", "workload"):
-        f = s.scalars(select(Fact).where(Fact.entity_id == entity_id, Fact.kind == kind, Fact.open.is_(True))
-                      .order_by(Fact.last_seen.desc())).first()
-        if f and f.value.get("name"):
-            return str(f.value["name"])
+    facts = s.scalars(select(Fact).where(Fact.entity_id == entity_id, Fact.kind.in_(["name", "workload"]),
+                                         Fact.open.is_(True)).order_by(Fact.last_seen.desc())).all()
+    ranked = sorted(facts, key=lambda f: NAME_PREFERENCE.index(f.key) if f.key in NAME_PREFERENCE else 99)
+    for f in ranked:
+        if f.value.get("name"):
+            return tidy(str(f.value["name"]))
     ident = s.scalars(select(IdentifierRow).where(IdentifierRow.entity_id == entity_id,
                                                   IdentifierRow.active.is_(True),
                                                   IdentifierRow.type.in_(["hostname", "ipv4", "mac"]))
                       .order_by(IdentifierRow.type)).first()
-    return ident.value if ident else "Unknown device"
+    return tidy(ident.value) if ident else "Unknown device"
 
 
 def build_graph(s: Session, at: datetime | None = None) -> dict:

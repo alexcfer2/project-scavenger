@@ -1,12 +1,45 @@
 # Scavenger — Docker Compose.
 #
-# The product is delivered as this file. M1 (now): the `test` service runs the engine's test suite.
-# M2 adds the `scavenger` service (see deploy/docker-compose.yml for the runtime contract until then).
+#   docker compose up -d                      # start Scavenger; it scans your network by itself
+#   docker compose logs scavenger | grep "Setup code"
+#   open http://<this-machine>:8088
 #
-#   docker compose run --rm test          # run the tests
-#   docker compose run --rm test ruff check .
+# Development:
+#   docker compose --profile dev run --rm test             # test suite (simulated lab, no network)
+#   docker compose --profile dev run --rm test ruff check . # lint
 
 services:
+  scavenger:
+    build:
+      context: .
+      dockerfile: app/Dockerfile
+      target: runtime
+    image: scavenger:latest
+    container_name: scavenger
+    restart: unless-stopped
+    # Host networking: Scavenger must see your real network (ARP, mDNS). The web UI listens on port 8088.
+    network_mode: host
+    # Least privilege: only NET_RAW, and only the small ARP helper can use it (docs/THREAT-MODEL.md §3).
+    # Not "no-new-privileges": it would stop the helper's file capability from working. Instead the image has
+    # no setuid/setgid programs, and NET_RAW is the only capability the container can ever hold.
+    cap_drop: [ALL]
+    cap_add: [NET_RAW]
+    read_only: true
+    tmpfs: ["/tmp"]
+    volumes:
+      - scavenger-data:/data
+    environment:
+      TZ: ${TZ:-UTC}
+      # Everything below is optional; the defaults work.
+      SCAVENGER_PORT: ${SCAVENGER_PORT:-8088}
+      SCAVENGER_INTERVAL_MINUTES: ${SCAVENGER_INTERVAL_MINUTES:-60}
+      # SCAVENGER_SUBNETS: "192.168.1.0/24"    # default: the networks this machine is on
+      # SCAVENGER_RATE_PPS: "200"              # ARP packets per second (gentle)
+    mem_limit: 512m
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
   test:
     profiles: ["dev"]
     build:
@@ -22,3 +55,6 @@ services:
     environment:
       PYTHONPYCACHEPREFIX: /tmp/pycache
     command: ["pytest", "-q", "-p", "no:cacheprovider"]
+
+volumes:
+  scavenger-data:
