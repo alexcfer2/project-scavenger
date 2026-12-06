@@ -15,7 +15,7 @@ from scavenger.vault import Vault
 from tests.test_api import PASSWORD
 from tests.test_discovery import SEG, FakeNet
 
-TOKEN, SECRET = "scavenger@pam!scavenger", "1111-2222-3333"
+TOKEN, SECRET = "monitor@pve!readonly", "1111-2222-3333"
 
 API = {
     "/api2/json/cluster/resources": [
@@ -60,7 +60,7 @@ def env(tmp_path):
 
 
 def test_token_id_format_is_checked():
-    assert proxmox.check_token_id(" scavenger@pam!scavenger ") == TOKEN
+    assert proxmox.check_token_id(" monitor@pve!readonly ") == TOKEN
     with pytest.raises(proxmox.ProxmoxError):
         proxmox.check_token_id("scavenger")
 

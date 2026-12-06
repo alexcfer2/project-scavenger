@@ -4,7 +4,7 @@
 
   let st = $state(null);
   let url = $state('');
-  let tokenId = $state('scavenger@pam!scavenger');
+  let tokenId = $state('');
   let secret = $state('');
   let busy = $state(false);
   let error = $state('');
@@ -58,7 +58,7 @@
     <details>
       <summary>How to create a read-only token (2 minutes)</summary>
       <ol class="small">
-        <li>Datacenter → <b>Permissions → API Tokens → Add</b>. User <code>scavenger@pam</code> (or any user), Token ID <code>scavenger</code>, keep “Privilege Separation” ticked. Copy the secret: it's shown once.</li>
+        <li>Datacenter → <b>Permissions → API Tokens → Add</b>. Pick a user (one only for Scavenger is best) and a token name, keep “Privilege Separation” ticked. Copy the secret: it's shown once.</li>
         <li>Datacenter → <b>Permissions → Add</b>, path <code>/</code>, role <b>PVEAuditor</b>, for the <i>user</i> and again for the <i>token</i>.</li>
         <li>Make sure this Scavenger can reach Proxmox on port 8006.</li>
       </ol>
@@ -66,11 +66,11 @@
     <form class="stack" onsubmit={connect}>
       <div>
         <label for="purl">Proxmox address</label>
-        <input id="purl" bind:value={url} placeholder="https://192.168.1.2:8006" autocomplete="off" spellcheck="false" />
+        <input id="purl" bind:value={url} placeholder="https://proxmox.lan:8006" autocomplete="off" spellcheck="false" />
       </div>
       <div>
         <label for="ptok">Token ID</label>
-        <input id="ptok" bind:value={tokenId} autocomplete="off" spellcheck="false" />
+        <input id="ptok" bind:value={tokenId} placeholder="user@realm!tokenname" autocomplete="off" spellcheck="false" />
       </div>
       <div>
         <label for="psec">Secret</label>

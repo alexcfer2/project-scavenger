@@ -8,4 +8,6 @@
 - Collectors are read-only. No vulnerability scanning, OS fingerprinting or credential guessing.
 - No tokens or credentials in the repo; this is a public open-source project, so nothing homelab-specific
   (IPs, hostnames, MACs) in fixtures or tests either. Fixtures use made-up data.
+- No install-specific defaults in code or UI either: no prefilled names, token IDs or example addresses taken
+  from the founder's network (use neutral examples like router.lan, monitor@pve!readonly, 10.0.0.x).
 - Record founder decisions in `docs/CONCEPT.md` section 8 with the date.

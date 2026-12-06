@@ -122,7 +122,7 @@
     <form class="stack" onsubmit={connect}>
       <div>
         <label for="rurl">Router address</label>
-        <input id="rurl" bind:value={url} placeholder="https://192.168.1.1" autocomplete="off" spellcheck="false" />
+        <input id="rurl" bind:value={url} placeholder="https://router.lan" autocomplete="off" spellcheck="false" />
       </div>
       {#if !paste}
         <div>

@@ -84,7 +84,7 @@ tree seen in the UI is a *view* derived from it, not the model.
 |---|---|---|
 | `HAS_INTERFACE` | device/guest/container → interface | NAS has eth0, eth1 |
 | `ATTACHED_TO` | interface → network | eth0 on the main LAN |
-| `ADDRESS_IN` | interface → subnet (with the address) | 192.168.1.20 in 192.168.0.0/22 |
+| `ADDRESS_IN` | interface → subnet (with the address) | 10.0.0.20 in 10.0.0.0/24 |
 | `HOSTS` | device → guest, guest/device → container | Proxmox host runs CT 301 |
 | `EXPOSES` | device/guest/container → service | Home Assistant on 8123 |
 | `CONNECTED_TO` | interface ↔ interface | switch port 7 ↔ server eth0 (from LLDP/FDB) |

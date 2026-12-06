@@ -56,8 +56,8 @@ def test_key_file_is_parsed():
 
 
 def test_urls_are_normalised_and_checked():
-    assert opnsense.normalise_url("192.168.0.1:8443/") == "https://192.168.0.1:8443"
-    for bad in ("https://192.168.0.1/ui/login", "ftp://x", "https://169.254.169.254"):
+    assert opnsense.normalise_url("10.0.0.1:8443/") == "https://10.0.0.1:8443"
+    for bad in ("https://10.0.0.1/ui/login", "ftp://x", "https://169.254.169.254"):
         with pytest.raises(opnsense.OPNsenseError):
             opnsense.normalise_url(bad)
 
@@ -184,11 +184,11 @@ def test_check_again_uses_the_stored_key(client):
 
 ROUTER = {
     "/api/interfaces/overview/interfaces_info": {"rows": [
-        {"identifier": "wan", "description": "WAN", "device": "igc0", "addr4": "100.83.96.207/21", "status": "up"},
+        {"identifier": "wan", "description": "WAN", "device": "igc0", "addr4": "100.64.12.34/21", "status": "up"},
         {"identifier": "lan", "description": "LAN", "device": "igc1", "addr4": "10.20.0.1/24", "status": "up"},
         {"identifier": "opt2", "description": "IOT", "device": "vlan030", "addr4": "10.30.0.1/24", "vlan_tag": "30"},
         {"identifier": "", "description": "Loopback", "device": "lo0", "addr4": "127.0.0.1/8"}]},
-    "/api/routes/gateway/status": {"items": [{"name": "WAN_GW", "address": "100.83.96.1", "delay": "4.2 ms",
+    "/api/routes/gateway/status": {"items": [{"name": "WAN_GW", "address": "100.64.12.1", "delay": "4.2 ms",
                                               "status_translated": "Online"}]},
     "/api/dnsmasq/leases/search": {"rows": [{"hwaddr": "24:0a:c4:00:00:05", "hostname": "plug-kitchen"}]},
     "/api/diagnostics/interface/get_arp": [
@@ -197,7 +197,7 @@ ROUTER = {
         {"mac": "24:0a:c4:00:00:05", "ip": "10.30.0.5", "intf": "vlan030", "manufacturer": "Espressif Inc."},
         {"mac": "c0:56:e3:00:00:06", "ip": "10.30.0.6", "intf": "vlan030", "manufacturer": "Hangzhou Hikvision"},
         {"mac": "c0:56:e3:00:00:07", "ip": "10.30.0.7", "intf": "vlan030", "expired": True},
-        {"mac": "aa:bb:cc:00:00:01", "ip": "100.83.96.1", "intf": "igc0"}],  # WAN side: not a home device
+        {"mac": "aa:bb:cc:00:00:01", "ip": "100.64.12.1", "intf": "igc0"}],  # WAN side: not a home device
 }
 
 
@@ -249,8 +249,8 @@ def test_router_sync_adds_vlans_devices_and_the_internet_link(tmp_path):
         summary = summarise(s, g)
         names = {d["subnet"]: (d["name"], d["vlan"], d["local"]) for d in summary["network_details"]}
         assert names == {"10.20.0.0/24": ("LAN", None, True), "10.30.0.0/24": ("IOT", 30, False)}
-        assert summary["wan"] == {"address": "100.83.96.207", "link": "up", "cgnat": True, "private": False,
-                                  "gateway": "100.83.96.1", "online": True, "latency_ms": 4.2}
+        assert summary["wan"] == {"address": "100.64.12.34", "link": "up", "cgnat": True, "private": False,
+                                  "gateway": "100.64.12.1", "online": True, "latency_ms": 4.2}
         rules = [i["rule"] for i in insights(s, g, limit=10)]
         assert "cgnat" in rules and "one-network" not in rules
         assert "new-devices" not in rules  # a newly connected network's devices aren't "new"

@@ -27,7 +27,7 @@ TOKEN_ID = re.compile(r"^[A-Za-z0-9._-]+@[A-Za-z0-9._-]+![A-Za-z0-9._-]+$")
 def check_token_id(token_id: str) -> str:
     token_id = token_id.strip()
     if not TOKEN_ID.match(token_id):
-        raise ProxmoxError("The token ID looks like user@realm!name, for example scavenger@pam!scavenger.")
+        raise ProxmoxError("The token ID looks like user@realm!name, for example monitor@pve!readonly.")
     return token_id
 
 
@@ -37,7 +37,7 @@ class Client:
         try:
             self.url = normalise_url(url if re.search(r":\d+", url) else url.rstrip("/") + ":8006")
         except _Base as e:
-            raise ProxmoxError("Use the address of the Proxmox web interface, like https://192.168.1.2:8006") from e
+            raise ProxmoxError("Use the address of the Proxmox web interface, like https://proxmox.lan:8006") from e
         self.cert_pem = cert_pem
         self.first = cert_pem is None
         verify: ssl.SSLContext | bool = True
