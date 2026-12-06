@@ -35,5 +35,8 @@
     --xy-controls-button-background-color: var(--surface); --xy-controls-button-color: var(--text);
     --xy-controls-button-border-color: var(--line); --xy-node-border-radius: var(--r); }
   .map :global(.svelte-flow__node) { padding: 0; border: 0; background: none; box-shadow: none; }
-  .map :global(.svelte-flow__edge.hosts path) { stroke-dasharray: 4 4; }
+  .map :global(.svelte-flow__edge-textbg) { fill: var(--bg); }
+  .map :global(.svelte-flow__edge-text) { fill: var(--text-2); font-size: 11px; }
+  .map :global(.svelte-flow__edge.slow path) { stroke: var(--warn); stroke-width: 2; }
+  .map :global(.svelte-flow__edge.slow .svelte-flow__edge-text) { fill: var(--warn); font-weight: 600; }
 </style>

@@ -140,7 +140,10 @@ class Scanner:
         cfg = self.config
         t = datetime.now(UTC)
         fresh = timedelta(hours=cfg.port_check_hours)
-        ips = [ip for ip in ips if t - self._ports_checked.get(ip, datetime.min.replace(tzinfo=UTC)) > fresh]
+        last_for_scope = self._last_port_check(scope.id)  # survives restarts: from the recorded coverage
+        never = datetime.min.replace(tzinfo=UTC)
+        ips = [ip for ip in ips if t - max(self._ports_checked.get(ip, never), last_for_scope or never) > fresh
+               or (ip not in self._ports_checked and last_for_scope is None)]
         if not ips:
             return  # every host here was checked recently; their open ports are already known
         for ip in ips:
@@ -193,6 +196,14 @@ class Scanner:
     # ---- schedule -------------------------------------------------------------------------------------
     def trigger(self) -> None:
         self._wake.set()
+
+    def _last_port_check(self, scope_id: str) -> datetime | None:
+        from sqlalchemy import select
+
+        from ..model.store import Coverage
+        with self.engine.sessions() as s:
+            return s.scalars(select(Coverage.at).where(Coverage.scope == scope_id, Coverage.method == "tcp-connect",
+                                                       Coverage.status == "ok").order_by(Coverage.at.desc())).first()
 
     def _seconds_since_last_scan(self) -> float | None:
         from sqlalchemy import select

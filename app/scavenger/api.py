@@ -57,6 +57,29 @@ class LoginIn(BaseModel):
     password: str = Field(min_length=1, max_length=256)
 
 
+def hardware(s, entity_id: str) -> dict | None:  # noqa: ANN001
+    """What a connected system says about its own hardware: the router's network cards, a hypervisor's CPU."""
+    from .model.classify import signature
+    if "gateway" in signature(s, entity_id)["roles"]:
+        row = s.get(Integration, "opnsense")
+        if row is None:
+            return None
+        st = row.state or {}
+        wan = st.get("wan") or {}
+        nics = [{"nic": wan.get("interface"), "network": "Internet (WAN)", "speed_mbit": wan.get("speed_mbit"),
+                 "link": wan.get("link")}] if wan.get("interface") else []
+        nics += [{"nic": n.get("interface"), "network": n.get("name"), "speed_mbit": n.get("speed_mbit"),
+                  "link": n.get("link")} for n in st.get("networks", [])]
+        return {"nics": nics}
+    ident = s.scalars(select(IdentifierRow).where(IdentifierRow.entity_id == entity_id, IdentifierRow.active.is_(True),
+                                                  IdentifierRow.type == "integration_id")).first()
+    row = s.get(Integration, "proxmox")
+    if ident and row and ident.value.startswith("pve-node/"):
+        info = (row.state or {}).get("node_info", {}).get(ident.value.split("/", 1)[1])
+        return {"system": info} if info else None
+    return None
+
+
 def hosted_guests(s, host_id: str) -> list[dict]:  # noqa: ANN001
     """Every VM and container Proxmox lists on this host, running or not (stopped ones aren't on the map)."""
     ident = s.scalars(select(IdentifierRow).where(IdentifierRow.entity_id == host_id, IdentifierRow.active.is_(True),
@@ -372,6 +395,7 @@ def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vaul
                 "maker": (vendors_of(s, ent.id) or [None])[0],
                 "label": ent.label, "user_category": ent.user_category,
                 "web": web_links(s, ent.id),
+                "hardware": hardware(s, ent.id),
                 "host": next((n.get("host") for n in build_graph(s)["nodes"] if n["id"] == ent.id), None),
                 "guests": hosted_guests(s, ent.id),
             }

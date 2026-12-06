@@ -26,6 +26,8 @@ API = {
         {"type": "qemu", "vmid": 900, "name": "tmpl", "node": "pve1", "status": "stopped", "template": 1},
         {"type": "storage", "storage": "local", "node": "pve1"}],
     "/api2/json/nodes/pve1/network": [{"iface": "vmbr0", "type": "bridge", "address": "10.20.0.10"}],
+    "/api2/json/nodes/pve1/status": {"cpuinfo": {"model": "Example CPU", "cpus": 4},
+                                     "memory": {"total": 16 * 2**30}, "pveversion": "pve-manager/8.4.1/abc"},
     "/api2/json/nodes/pve1/lxc/105/config": {"hostname": "immich",
                                              "net0": "name=eth0,bridge=vmbr0,hwaddr=BC:24:11:00:00:50,ip=dhcp"},
     "/api2/json/nodes/pve1/qemu/200/config": {"net0": "virtio=BC:24:11:00:02:00,bridge=vmbr0,tag=30"},
@@ -99,6 +101,7 @@ def test_connect_places_guests_on_their_host(env):
     assert immich["host"] == {"id": hosts[0]["id"], "name": "pve1", "kind": "LXC", "vmid": 105, "status": "running"}
     detail = c.get(f"/api/v1/devices/{hosts[0]['id']}").json()
     assert [(g["name"], g["status"]) for g in detail["guests"]] == [("immich", "running"), ("win11", "stopped")]
+    assert detail["hardware"] == {"system": {"cpu": "Example CPU", "cores": 4, "memory_gb": 16.0, "version": "8.4.1"}}
     assert "connect-proxmox" not in [s["id"] for s in c.get("/api/v1/home").json()["next_steps"]]
 
 

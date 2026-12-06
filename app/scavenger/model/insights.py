@@ -72,7 +72,7 @@ def network_details(s: Session) -> list[dict]:
            for sc in local}
     for n in router_state(s).get("networks", []):
         entry = out.setdefault(n["scope"], {"scope": n["scope"], "subnet": n["subnet"], "local": False})
-        entry.update(name=n.get("name"), vlan=n.get("vlan"))
+        entry.update(name=n.get("name"), vlan=n.get("vlan"), nic=n.get("interface"), speed_mbit=n.get("speed_mbit"))
     return sorted(out.values(), key=lambda n: (not n["local"], n["subnet"]))
 
 
@@ -163,6 +163,15 @@ def insights(s: Session, graph: dict, limit: int = 5) -> list[dict]:
     if wan.get("online") is False:
         out.append(Insight("internet-offline", "action", "Your internet connection is down",
                            "Your router reports its internet gateway as offline.", []))
+    slow = [n for n in router_state(s).get("networks", [])
+            if n.get("speed_mbit") and n["speed_mbit"] < 1000 and n.get("link") == "up"]
+    if slow:
+        n = slow[0]
+        out.append(Insight("slow-link", "worth_a_look",
+                           f"Your router's link to {n['name']} runs at {n['speed_mbit']} Mbit/s",
+                           "Most homelab links run at 1 Gbit/s or faster. 100 Mbit/s usually means a worn cable, a "
+                           "loose or damaged connector, or a slow switch port on the way. Everything on that network "
+                           "shares this link.", []))
     if wan.get("cgnat"):
         out.append(Insight("cgnat", "info", "Your internet address is shared (CGNAT)",
                            f"Your provider gives your router {wan.get('address')}, an address shared with other "

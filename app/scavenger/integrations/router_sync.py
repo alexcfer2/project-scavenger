@@ -27,6 +27,17 @@ class RouterNetwork:
     subnet: str
     interface: str
     vlan: int | None = None
+    speed_mbit: int | None = None
+    link: str | None = None
+
+
+def link_speed(media: str | None) -> int | None:
+    """'2500Base-T <full-duplex>' -> 2500, '100baseTX' -> 100, '10Gbase-SR' -> 10000."""
+    import re
+    m = re.match(r"\s*(\d+)\s*(g)?base", str(media or ""), re.IGNORECASE)
+    if not m:
+        return None
+    return int(m.group(1)) * (1000 if m.group(2) else 1)
 
 
 @dataclass
@@ -47,6 +58,8 @@ def _wan_info(interfaces: list[dict], gateways: list[dict]) -> dict:
     wan = next((i for i in interfaces if i.get("identifier") == "wan"), None)
     info: dict = {}
     if wan:
+        info["interface"] = wan.get("device")
+        info["speed_mbit"] = link_speed(wan.get("media"))
         addr = str(wan.get("addr4") or "").split("/")[0]
         info["address"] = addr or None
         info["link"] = wan.get("status")
@@ -106,7 +119,8 @@ def sync(engine: Engine, vault: Vault, run: str, local_scopes: dict[str, str], t
         vlan = i.get("vlan_tag")
         tag = int(vlan) if str(vlan or "").isdigit() else None
         by_device[i.get("device")] = RouterNetwork(scope, str(i.get("description") or ident), str(net),
-                                                   str(i.get("device")), tag)
+                                                   str(i.get("device")), tag, link_speed(i.get("media")),
+                                                   i.get("status"))
     result.networks = list(by_device.values())
     result.wan = _wan_info(interfaces, _rows(data.get("gateways")))
 

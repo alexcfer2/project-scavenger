@@ -1,6 +1,7 @@
 <script>
   import { api } from '../lib/api.js';
   import { ago, iconPath, label } from '../lib/devices.js';
+  import { speed } from '../lib/layout.js';
   let { id, onclose, onrouter, onproxmox, onopen, onedit } = $props();
 
   let d = $state(null);
@@ -66,6 +67,25 @@
       {#if d.category === 'unknown'}Scavenger couldn't tell what this is yet. <button class="ghost inline" onclick={() => onedit?.(id)}>Tell it</button>
       {:else}Identified because {d.category_reason}.{/if}
     </p>
+    {#if d.hardware?.system}
+      <h3 class="gh">Hardware</h3>
+      <dl class="hw">
+        {#if d.hardware.system.cpu}<dt>Processor</dt><dd>{d.hardware.system.cpu}{d.hardware.system.cores ? ` · ${d.hardware.system.cores} threads` : ''}</dd>{/if}
+        {#if d.hardware.system.memory_gb}<dt>Memory</dt><dd>{d.hardware.system.memory_gb} GB</dd>{/if}
+        {#if d.hardware.system.version}<dt>Proxmox VE</dt><dd>{d.hardware.system.version}</dd>{/if}
+      </dl>
+    {/if}
+    {#if d.hardware?.nics?.length}
+      <h3 class="gh">Network ports</h3>
+      <ul class="nics">
+        {#each d.hardware.nics as n (n.nic + n.network)}
+          <li class:slow={n.speed_mbit && n.speed_mbit < 1000}>
+            <span class="mono">{n.nic}</span><span class="grow">{n.network}</span>
+            <span>{n.link !== 'up' ? 'down' : speed(n.speed_mbit) || '—'}</span>
+          </li>
+        {/each}
+      </ul>
+    {/if}
     <dl>
       {#if d.maker}<dt>Made by</dt><dd>{d.maker}</dd>{/if}
       {#if d.addresses.length}<dt>Address</dt><dd class="mono">{d.addresses.join(', ')}</dd>{/if}
@@ -94,6 +114,11 @@
   .why { margin: 12px 0 16px; }
   .manage { padding-left: 0; margin-top: 8px; display: block; text-align: left; }
   .gh { margin: 16px 0 8px; }
+  .hw { margin-bottom: 8px; }
+  .nics { list-style: none; padding: 0; margin: 0 0 16px; display: flex; flex-direction: column; gap: 6px; }
+  .nics li { display: flex; gap: 12px; align-items: baseline; }
+  .nics li .mono { width: 64px; color: var(--text-2); }
+  .nics li.slow span:last-child { color: var(--warn); font-weight: 600; }
   .guests { list-style: none; padding: 0; margin: 0 0 12px; display: flex; flex-direction: column; gap: 6px; }
   .guests li { display: flex; align-items: baseline; gap: 8px; }
   .guests .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--positive); flex: none; }

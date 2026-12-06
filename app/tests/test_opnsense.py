@@ -184,8 +184,10 @@ def test_check_again_uses_the_stored_key(client):
 
 ROUTER = {
     "/api/interfaces/overview/interfaces_info": {"rows": [
-        {"identifier": "wan", "description": "WAN", "device": "igc0", "addr4": "100.64.12.34/21", "status": "up"},
-        {"identifier": "lan", "description": "LAN", "device": "igc1", "addr4": "10.20.0.1/24", "status": "up"},
+        {"identifier": "wan", "description": "WAN", "device": "igc0", "addr4": "100.64.12.34/21", "status": "up",
+         "media": "1000baseT <full-duplex>"},
+        {"identifier": "lan", "description": "LAN", "device": "igc1", "addr4": "10.20.0.1/24", "status": "up",
+         "media": "100baseTX <full-duplex>"},
         {"identifier": "opt2", "description": "IOT", "device": "vlan030", "addr4": "10.30.0.1/24", "vlan_tag": "30"},
         {"identifier": "", "description": "Loopback", "device": "lo0", "addr4": "127.0.0.1/8"}]},
     "/api/routes/gateway/status": {"items": [{"name": "WAN_GW", "address": "100.64.12.1", "delay": "4.2 ms",
@@ -258,9 +260,13 @@ def test_router_sync_adds_vlans_devices_and_the_internet_link(tmp_path):
         names = {d["subnet"]: (d["name"], d["vlan"], d["local"]) for d in summary["network_details"]}
         assert names == {"10.20.0.0/24": ("LAN", None, True), "10.30.0.0/24": ("IOT", 30, False)}
         assert summary["wan"] == {"address": "100.64.12.34", "link": "up", "cgnat": True, "private": False,
-                                  "gateway": "100.64.12.1", "online": True, "latency_ms": 4.2}
+                                  "gateway": "100.64.12.1", "online": True, "latency_ms": 4.2,
+                                  "interface": "igc0", "speed_mbit": 1000}
+        lan = next(d for d in summary["network_details"] if d["name"] == "LAN")
+        assert (lan["nic"], lan["speed_mbit"]) == ("igc1", 100)
         rules = [i["rule"] for i in insights(s, g, limit=10)]
         assert "cgnat" in rules and "one-network" not in rules
+        assert "slow-link" in rules  # the LAN link negotiated 100 Mbit/s
         assert "new-devices" not in rules  # a newly connected network's devices aren't "new"
         methods = {(c.scope, c.method) for c in s.scalars(select(Coverage)).all()}
         assert ("router:vlan030:10.30.0.0/24", "opnsense-arp") in methods

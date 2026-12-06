@@ -8,6 +8,10 @@ const HEAD = 44; // network title
 const SECTION = 30; // section heading
 const BOX_GAP = 40;
 
+export const speed = (mbit) => (!mbit ? '' : mbit >= 1000 ? `${mbit / 1000} Gbit/s` : `${mbit} Mbit/s`);
+const linkLabel = (nic, mbit) => [nic, speed(mbit)].filter(Boolean).join(' · ') || undefined;
+const linkClass = (mbit) => (mbit && mbit < 1000 ? 'slow' : undefined);
+
 export const SECTIONS = [
   ['Infrastructure', ['hypervisor', 'nas', 'router', 'switch', 'access_point', 'firewall']],
   ['Servers and apps', ['server', 'computer']],
@@ -46,6 +50,7 @@ function networkBox(id, net, devices, maxCols, flags, dim) {
 }
 
 export function layout(graph, summary, { highlight = new Set(), selected = null, maxCols = 6 } = {}) {
+  const wan = summary.wan;
   const live = graph.nodes.filter((n) => n.presence !== 'absent');
   const gateway = live.find((n) => n.gateway);
   const dim = highlight.size > 0;
@@ -77,7 +82,6 @@ export function layout(graph, summary, { highlight = new Set(), selected = null,
   const total = Math.max(...rows.map(rowWidth));
   const cx = total / 2 - W / 2;
 
-  const wan = summary.wan;
   const internetSub = wan ? [wan.online === false ? 'Offline' : wan.online ? 'Online' : null,
     wan.latency_ms != null ? `${wan.latency_ms} ms` : null, wan.address].filter(Boolean).join(' · ') : null;
   const nodes = [{ id: 'internet', type: 'device', position: { x: cx, y: 0 }, draggable: false, selectable: false,
@@ -88,7 +92,8 @@ export function layout(graph, summary, { highlight = new Set(), selected = null,
   if (gateway) {
     nodes.push({ id: gateway.id, type: 'device', position: { x: cx, y: 100 }, draggable: false,
       data: { ...gateway, ...flags(gateway.id) } });
-    edges.push({ id: 'e-internet', source: 'internet', target: gateway.id });
+    edges.push({ id: 'e-internet', source: 'internet', target: gateway.id,
+      label: linkLabel(wan?.interface, wan?.speed_mbit) });
     top = 100;
   }
   let y = top + 110;
@@ -99,7 +104,8 @@ export function layout(graph, summary, { highlight = new Set(), selected = null,
       const b = boxes[i];
       nodes.push({ id: `net-${i}`, type: 'network', position: { x, y }, draggable: false, selectable: false,
         width: b.width, height: b.height, style: `width:${b.width}px;height:${b.height}px`, data: b.data });
-      edges.push({ id: `e-net-${i}`, source: gateway ? gateway.id : 'internet', target: `net-${i}` });
+      edges.push({ id: `e-net-${i}`, source: gateway ? gateway.id : 'internet', target: `net-${i}`,
+        label: linkLabel(nets[i].nic, nets[i].speed_mbit), class: linkClass(nets[i].speed_mbit) });
       children.push(...b.children);
       x += b.width + BOX_GAP;
     }

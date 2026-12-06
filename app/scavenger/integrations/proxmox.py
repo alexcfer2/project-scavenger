@@ -93,7 +93,17 @@ class Client:
                 node_nics[n["node"]] = self.get(f"/nodes/{n['node']}/network")
             except (ProxmoxError, KeyError):
                 node_nics[n["node"]] = []
-        return {"nodes": nodes, "guests": guests, "node_networks": node_nics}
+        node_info = {}
+        for n in nodes:
+            try:
+                st = self.get(f"/nodes/{n['node']}/status")
+                cpu = st.get("cpuinfo", {}) if isinstance(st, dict) else {}
+                node_info[n["node"]] = {"cpu": cpu.get("model"), "cores": cpu.get("cpus"),
+                                        "memory_gb": round((st.get("memory") or {}).get("total", 0) / 2**30, 1),
+                                        "version": (str(st.get("pveversion", "")).split("/") + [None, None])[1]}
+            except (ProxmoxError, KeyError, AttributeError):
+                node_info[n["node"]] = {}
+        return {"nodes": nodes, "guests": guests, "node_networks": node_nics, "node_info": node_info}
 
     def check(self) -> dict:
         perms = self.get("/access/permissions")

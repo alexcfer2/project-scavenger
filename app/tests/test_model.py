@@ -257,3 +257,9 @@ def test_machine_made_names_are_not_shown():
     assert not is_useful_name("85695cd6ecb849789184b41c25f9e04f-hap.local")
     assert not is_useful_name("3f2504e0-4f89-11d3-9a0c-0305e82c3301")
     assert is_useful_name("homeassistant.localdomain") and tidy("nas.lan") == "nas"
+
+
+def test_link_speed_parsing():
+    from scavenger.integrations.router_sync import link_speed
+    assert [link_speed(m) for m in ("2500Base-T <full-duplex>", "100baseTX <full-duplex>", "1000baseT",
+                                    "10Gbase-SR", None, "autoselect")] == [2500, 100, 1000, 10000, None, None]
