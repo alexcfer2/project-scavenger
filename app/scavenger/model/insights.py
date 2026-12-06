@@ -184,7 +184,7 @@ def next_steps(graph: dict, connected: set[str] = frozenset()) -> list[dict]:
     steps = []
     if unknown:
         steps.append(NextStep("name-devices", f"Name {_plural(unknown, 'unknown device')}",
-                              "Get a complete inventory", 2))
+                              "Get a complete inventory", 2, available=True))
     if "opnsense" not in connected:
         steps.append(NextStep("connect-router", "Connect your router",
                               "See every network and device, not just this one", 2, available=True))

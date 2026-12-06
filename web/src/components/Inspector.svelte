@@ -1,7 +1,7 @@
 <script>
   import { api } from '../lib/api.js';
   import { ago, iconPath, label } from '../lib/devices.js';
-  let { id, onclose, onrouter, onproxmox, onopen } = $props();
+  let { id, onclose, onrouter, onproxmox, onopen, onedit } = $props();
 
   let d = $state(null);
   let error = $state('');
@@ -17,6 +17,8 @@
 <aside class="card inspector">
   <div class="row top">
     <button class="ghost back" onclick={onclose} aria-label="Close">‹ Back</button>
+    <div class="grow"></div>
+    <button class="ghost edit" onclick={() => onedit?.(id)}>Edit</button>
   </div>
   {#if error}
     <p class="error">{error}</p>
@@ -61,10 +63,11 @@
       {/if}
     {/if}
     <p class="why small muted">
-      {#if d.category === 'unknown'}Scavenger couldn't tell what this is yet.
+      {#if d.category === 'unknown'}Scavenger couldn't tell what this is yet. <button class="ghost inline" onclick={() => onedit?.(id)}>Tell it</button>
       {:else}Identified because {d.category_reason}.{/if}
     </p>
     <dl>
+      {#if d.maker}<dt>Made by</dt><dd>{d.maker}</dd>{/if}
       {#if d.addresses.length}<dt>Address</dt><dd class="mono">{d.addresses.join(', ')}</dd>{/if}
       {#if d.macs.length}<dt>Hardware address</dt><dd class="mono">{d.macs.join(', ')}</dd>{/if}
       {#if d.names.length}<dt>Names</dt><dd>{d.names.join(', ')}</dd>{/if}
@@ -83,6 +86,8 @@
   .inspector { height: 100%; overflow-y: auto; }
   .top { margin: -8px 0 8px -12px; }
   .back { padding-left: 12px; }
+  .edit { margin-right: -12px; }
+  .inline { padding: 0; font-size: inherit; }
   .head { gap: 12px; }
   .head svg { width: 32px; height: 32px; fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-linecap: round;
               stroke-linejoin: round; flex: none; }

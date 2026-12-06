@@ -200,13 +200,40 @@ def signature(s: Session, entity_id: str) -> dict:
     return {"tcp_ports": ports, "mdns_types": [m for m in mdns if m], "roles": roles}
 
 
+CATEGORIES = ("router", "switch", "access_point", "firewall", "hypervisor", "nas", "server", "computer", "phone",
+              "tablet", "tv_media", "camera", "smart_plug_switch", "sensor_hub", "printer", "game_console",
+              "speaker_assistant", "iot_other", "unknown")
+
+
+def learn_key(s: Session, entity_id: str) -> str | None:
+    """Maker (MAC prefix of a real, not randomised, MAC) + open ports. None if there's too little to go on."""
+    from .identity import is_locally_administered
+    from .store import IdentifierRow
+    macs = [r.value for r in s.scalars(select(IdentifierRow).where(
+        IdentifierRow.entity_id == entity_id, IdentifierRow.type == "mac", IdentifierRow.active.is_(True))).all()]
+    ouis = sorted({m[:8] for m in macs if not is_locally_administered(m)})
+    if not ouis:
+        return None
+    ports = ",".join(str(p) for p in signature(s, entity_id)["tcp_ports"])
+    return f"oui={ouis[0]};ports={ports}"
+
+
+def learned(s: Session, entity_id: str) -> tuple[str, float, str] | None:
+    from .store import LearnedSignature
+    key = learn_key(s, entity_id)
+    row = s.get(LearnedSignature, key) if key else None
+    return (row.category, 0.8, f"it looks like {row.example}, which you identified") if row else None
+
+
 def classify(s: Session, entity_id: str) -> tuple[str, float, str]:
     ent = s.get(Entity, entity_id)
-    if ent.label and ent.category != "unknown" and ent.category_reason.startswith("user"):
-        return ent.category, 1.0, ent.category_reason
+    if ent.user_category:
+        return ent.user_category, 1.0, "you said so"
     if found := product(s, entity_id):
         name, category = found
         return category, 0.95, f"its web page says {name}"
+    if hint := learned(s, entity_id):
+        return hint
     if ent.type == "guest":
         return "server", 0.6, "virtual machine or container on a hypervisor"
     sig = signature(s, entity_id)

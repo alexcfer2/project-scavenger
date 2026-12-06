@@ -18,7 +18,7 @@ from sqlalchemy import select
 from .auth import COOKIE, Accounts, RateLimiter, SetupCode, password_problem
 from .discovery.scan import Scanner
 from .integrations import opnsense, proxmox
-from .model.classify import product, web_links
+from .model.classify import CATEGORIES, apply_classification, learn_key, product, vendors_of, web_links
 from .model.graph import build_graph, display_name
 from .model.insights import insights, next_steps, summarise
 from .model.presence import presence
@@ -45,6 +45,11 @@ class ProxmoxIn(BaseModel):
     url: str = Field(min_length=1, max_length=200)
     token_id: str = Field(min_length=3, max_length=200)
     secret: str = Field(min_length=1, max_length=256)
+
+
+class DeviceIn(BaseModel):
+    name: str | None = Field(default=None, max_length=80)
+    category: str | None = Field(default=None, max_length=32)
 
 
 class LoginIn(BaseModel):
@@ -364,10 +369,37 @@ def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vaul
                 "services": sorted({str(f.value.get("type")) for f in facts if f.kind == "mdns_service"}),
                 "sources": sorted({src for f in facts for src in (f.sources or [])}),
                 "product": (found := product(s, ent.id)) and found[0],
+                "maker": (vendors_of(s, ent.id) or [None])[0],
+                "label": ent.label, "user_category": ent.user_category,
                 "web": web_links(s, ent.id),
                 "host": next((n.get("host") for n in build_graph(s)["nodes"] if n["id"] == ent.id), None),
                 "guests": hosted_guests(s, ent.id),
             }
+
+    @app.patch("/api/v1/devices/{entity_id}", dependencies=signed_in)
+    def name_device(entity_id: str, body: DeviceIn) -> dict:
+        """The user says what a device is (and/or names it). Scavenger remembers what it looked like, so
+        similar devices are recognised too (local only)."""
+        from .model.observations import clean_text
+        from .model.store import LearnedSignature
+        if body.category is not None and body.category not in CATEGORIES:
+            raise HTTPException(422, "Unknown device type.")
+        with sessions.begin() as s:
+            ent = s.get(Entity, entity_id)
+            if ent is None or ent.merged_into:
+                raise HTTPException(404, "No such device.")
+            if body.name is not None:
+                ent.label = clean_text(body.name, 80) or None
+            if body.category is not None:
+                ent.user_category = None if body.category == "unknown" else body.category
+                key = learn_key(s, entity_id)
+                if key and ent.user_category:
+                    row = s.get(LearnedSignature, key) or LearnedSignature(key=key)
+                    row.category, row.example = ent.user_category, display_name(s, entity_id, ent.label)
+                    s.add(row)
+            s.flush()
+            apply_classification(s, entity_id)
+        return device(entity_id)
 
     @app.get("/api/v1/runs", dependencies=signed_in)
     def get_runs() -> list[dict]:

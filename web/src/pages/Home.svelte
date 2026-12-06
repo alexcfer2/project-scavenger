@@ -6,6 +6,7 @@
   import Inspector from '../components/Inspector.svelte';
   import ConnectRouter from '../components/ConnectRouter.svelte';
   import ConnectProxmox from '../components/ConnectProxmox.svelte';
+  import EditDevice from '../components/EditDevice.svelte';
 
   let { user, onlogout } = $props();
 
@@ -15,6 +16,7 @@
   let focus = $state(null); // the insight whose devices are highlighted
   let menu = $state(false);
   let panel = $state(null); // e.g. 'connect-router'
+  let editIds = $state([]); // devices being named
   let timer;
 
   const highlight = $derived(new Set(focus?.entities ?? []));
@@ -42,6 +44,15 @@
   async function signOut() {
     await api('/logout', { method: 'POST' });
     onlogout();
+  }
+  function openStep(id) {
+    selected = null;
+    if (id === 'name-devices') {
+      editIds = home.graph.nodes.filter((n) => n.category === 'unknown' && n.presence !== 'absent').map((n) => n.id);
+      panel = 'edit';
+    } else {
+      panel = id;
+    }
   }
   function toggleInsight(i) {
     focus = focus === i ? null : i;
@@ -107,11 +118,14 @@
           <ConnectRouter onclose={() => (panel = null)} onchange={load} />
         {:else if panel === 'connect-proxmox'}
           <ConnectProxmox onclose={() => (panel = null)} onchange={load} />
+        {:else if panel === 'edit'}
+          <EditDevice ids={editIds} onclose={() => (panel = null)} onchange={load} />
         {:else if selected}
           <Inspector id={selected} onclose={() => (selected = null)}
                      onrouter={() => { panel = 'connect-router'; selected = null; }}
                      onproxmox={() => { panel = 'connect-proxmox'; selected = null; }}
-                     onopen={(id) => (selected = id)} />
+                     onopen={(id) => (selected = id)}
+                     onedit={(id) => { editIds = [id]; panel = 'edit'; selected = null; }} />
         {:else}
           <h3>What we noticed</h3>
           <div class="list">
@@ -132,7 +146,7 @@
           <div class="list">
             {#each home.next_steps as s (s.id)}
               <button class="step card" class:soon={!s.available} disabled={!s.available}
-                      onclick={() => { panel = s.id; selected = null; }}>
+                      onclick={() => openStep(s.id)}>
                 <div class="row"><span class="title grow">{s.title}</span><span class="small muted">{s.minutes} min</span></div>
                 <div class="small muted">{s.value}</div>
                 {#if !s.available}<span class="soon-tag">Soon</span>{/if}

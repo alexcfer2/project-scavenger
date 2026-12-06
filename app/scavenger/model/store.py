@@ -86,6 +86,7 @@ class Entity(Base):
     category: Mapped[str] = mapped_column(String(32), default="unknown")
     category_confidence: Mapped[float] = mapped_column(Float, default=0.0)
     category_reason: Mapped[str] = mapped_column(String(256), default="")
+    user_category: Mapped[str | None] = mapped_column(String(32))  # what the user said it is: always wins
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=now)
 
 
@@ -153,6 +154,17 @@ class Ambiguity(Base):
     candidates: Mapped[list[Any]] = mapped_column(default=list)
     at: Mapped[datetime] = mapped_column(UTCDateTime(), default=now)
     resolved: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class LearnedSignature(Base):
+    """Local learning (MODEL.md §7): when the user says what a device is, its signature (maker + open ports)
+    is remembered, so devices that look the same are recognised too. Never leaves this instance."""
+
+    __tablename__ = "learned_signatures"
+    key: Mapped[str] = mapped_column(String(256), primary_key=True)  # "oui=..;ports=.."
+    category: Mapped[str] = mapped_column(String(32))
+    example: Mapped[str] = mapped_column(String(128))  # the device it was learned from, for the explanation
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=now)
 
 
 class User(Base):

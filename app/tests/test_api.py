@@ -98,3 +98,42 @@ def test_device_details(env):
     d = client.get(f"/api/v1/devices/{pve['id']}").json()
     assert d["ports"] == [22, 8006] and d["category"] == "hypervisor" and d["addresses"] == ["10.20.0.10"]
     assert client.get("/api/v1/devices/nope").status_code == 404
+
+
+def test_naming_a_device_teaches_scavenger_similar_ones(env):
+    client, code, _ = env
+    claim(client, code)
+    nodes = client.get("/api/v1/graph").json()["nodes"]
+    cam = next(n for n in nodes if n["name"] == "10.20.0.30")
+    r = client.patch(f"/api/v1/devices/{cam['id']}", json={"name": "Front door", "category": "camera"})
+    assert r.status_code == 200 and r.json()["name"] == "Front door" and r.json()["category"] == "camera"
+    assert r.json()["category_reason"] == "you said so"
+    assert client.patch(f"/api/v1/devices/{cam['id']}", json={"category": "spaceship"}).status_code == 422
+
+
+def test_learned_signature_recognises_a_lookalike(tmp_path):
+    from scavenger.model.classify import classify, learn_key
+    from scavenger.model.engine import Engine
+    from scavenger.model.identity import _lookup
+    from scavenger.model.observations import Identifier, IdType, Kind, Observation, Scope
+    from scavenger.model.store import Entity, LearnedSignature, open_store
+    engine = Engine(open_store())
+    seg = Scope(kind="segment", id="eth0:10.20.0.0/24")
+
+    def device(mac, ip):
+        ident = [Identifier(type=IdType.MAC, value=mac), Identifier(type=IdType.IPV4, value=ip, scope=seg.id)]
+        engine.ingest([Observation(collector="arp-sweep", run="r", scope=seg, subject=ident, kind=Kind.HOST_SEEN),
+                       Observation(collector="tcp-connect", run="r", scope=seg, subject=ident[1:],
+                                   kind=Kind.PORT_OPEN, data={"proto": "tcp", "port": 7000})])
+        with engine.sessions() as s:
+            return next(iter(_lookup(s, ident[0])))
+
+    a, b, other = device("0C:AA:BB:00:00:01", "10.20.0.41"), device("0C:AA:BB:00:00:02", "10.20.0.42"), \
+        device("0C:CC:DD:00:00:03", "10.20.0.43")
+    with engine.sessions.begin() as s:
+        assert classify(s, b)[0] == "unknown"
+        s.get(Entity, a).user_category = "speaker_assistant"
+        s.add(LearnedSignature(key=learn_key(s, a), category="speaker_assistant", example="Kitchen speaker"))
+    with engine.sessions.begin() as s:
+        assert classify(s, b) == ("speaker_assistant", 0.8, "it looks like Kitchen speaker, which you identified")
+        assert classify(s, other)[0] == "unknown"  # another maker: not assumed to be the same
