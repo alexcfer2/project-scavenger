@@ -81,7 +81,7 @@ def test_connect_checks_permissions_and_stores_the_key_encrypted(client):
     st = r.json()
     assert st["connected"] and st["url"] == "http://router.test"
     caps = {k: v["status"] for k, v in st["capabilities"].items()}
-    assert caps == {"arp": "ok", "interfaces": "ok", "gateways": "forbidden", "leases": "ok"}
+    assert caps == {"arp": "ok", "interfaces": "ok", "gateways": "forbidden", "system": "unavailable", "leases": "ok"}
     assert st["capabilities"]["gateways"]["privilege"] == "Status: Gateways"  # tells the user what to add
     assert SECRET not in r.text and SECRET not in client.get("/api/v1/integrations/opnsense").text
     with client.sessions() as s:
