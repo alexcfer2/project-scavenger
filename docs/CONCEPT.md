@@ -1,6 +1,6 @@
 # Scavenger — concept v0.3 (draft, 2026-12-06)
 
-Status: **concept**, decisions D1–D13 recorded (section 9). Core model drafted: [MODEL.md](MODEL.md). Phase 0 complete; M1 and M2 done (`docker compose up -d` scans by itself). Next: M3 first run.
+Status: **concept**, decisions D1–D13 recorded (section 9). Core model drafted: [MODEL.md](MODEL.md). Phase 0 complete; M1–M3 done: install, claim with the setup code, map with insights. Next: M4 next steps (naming devices, Proxmox).
 
 ## 1. What it is
 
@@ -115,7 +115,7 @@ webhook, HA sensor.
 1. **M1 Model + simulated lab:** observations, identity, typed graph, coverage; fixture lab; tests. *Done 2026-12-06 (20 tests).*
 2. **M2 Zero-config discovery:** detect own network; ARP/ping/TCP sweeps, mDNS, rDNS; hourly scheduler;
    Docker image. *Done 2026-12-06: first real scan found and recognised 14 of 16 devices.*
-3. **M3 First run:** install → account → automatic first scan → map + insights engine (3–5 insights).
+3. **M3 First run:** install → account → automatic first scan → map + insights engine (3–5 insights). *Done 2026-12-06.*
 4. **M4 Next steps:** guided cards; naming unknown devices; Proxmox connection as the first integration.
 5. **M5 Target and gaps:** "design how you want it" from the current map; gaps with coverage.
 

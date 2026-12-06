@@ -219,3 +219,41 @@ def test_mqtt_broker_is_a_server_but_a_bare_mqtt_device_is_iot(h):
         g = build_graph(s, h.at(1))
         assert node(g, entity_for(s, "mac", "DC:A6:32:00:00:60"))["category"] == "server"
         assert node(g, entity_for(s, "mac", "0C:77:88:00:00:70"))["category"] == "iot_other"
+
+
+def test_insights_on_the_simulated_lab(h):
+    from scavenger.model.insights import insights, next_steps, summarise
+    from scavenger.sim.lab import Device
+    h.lab.add(Device("old-switch", "0C:AB:CD:00:00:90", "10.20.0.90", "old-switch", ports=(23, 80)))
+    h.scan()
+    with h.sessions.begin() as s:
+        g = build_graph(s, h.at(1))
+        found = {i["rule"]: i for i in insights(s, g, limit=10)}
+        assert found["legacy-telnet"]["level"] == "action"
+        assert list(found)[0] == "legacy-telnet"  # most important first
+        assert "router" in found["admin-without-https"]["title"]
+        assert "smart-devices-with-servers" in found
+        assert summarise(s, g)["devices"] == 12
+        assert {st["id"] for st in next_steps(g)} >= {"connect-router", "connect-proxmox", "design"}
+    h.lab.add(Device("newcomer", "0C:AB:CD:00:00:91", "10.20.0.91", "newcomer"))
+    h.scan()
+    with h.sessions.begin() as s:
+        g = build_graph(s, h.at(2))
+        new = next(i for i in insights(s, g, limit=10) if i["rule"] == "new-devices")
+        assert new["title"] == "1 new device since the last scan"
+
+
+def test_hostname_hints_when_ports_say_little(h):
+    from scavenger.sim.lab import Device
+    h.lab.add(Device("pve-quiet", "0C:AB:CD:00:00:92", "10.20.0.92", "proxmox"))  # firewalled: no ports
+    h.scan()
+    with h.sessions.begin() as s:
+        n = node(build_graph(s, h.at(1)), entity_for(s, "mac", "0C:AB:CD:00:00:92"))
+        assert n["category"] == "hypervisor" and "name" in n["category_reason"]
+
+
+def test_machine_made_names_are_not_shown():
+    from scavenger.model.graph import is_useful_name, tidy
+    assert not is_useful_name("85695cd6ecb849789184b41c25f9e04f-hap.local")
+    assert not is_useful_name("3f2504e0-4f89-11d3-9a0c-0305e82c3301")
+    assert is_useful_name("homeassistant.localdomain") and tidy("nas.lan") == "nas"

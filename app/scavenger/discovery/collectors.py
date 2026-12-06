@@ -126,7 +126,8 @@ async def mdns_browse(seconds: float) -> list[MdnsService]:
         await azc.async_close()
 
 
-async def reverse_dns(ips: Iterable[str], concurrency: int = 16, timeout: float = 2.0) -> dict[str, str]:
+async def reverse_dns(ips: Iterable[str], concurrency: int = 8, timeout: float = 4.0) -> dict[str, str]:
+    """Names from the local DNS server. Gentle on small home DNS servers; one retry for slow answers."""
     loop = asyncio.get_running_loop()
     sem = asyncio.Semaphore(concurrency)
     names: dict[str, str] = {}
@@ -140,5 +141,9 @@ async def reverse_dns(ips: Iterable[str], concurrency: int = 16, timeout: float 
             except (OSError, TimeoutError):
                 pass
 
+    ips = list(ips)
     await asyncio.gather(*(one(ip) for ip in ips))
+    missing = [ip for ip in ips if ip not in names]
+    if missing:
+        await asyncio.gather(*(one(ip) for ip in missing))
     return names

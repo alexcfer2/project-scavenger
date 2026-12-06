@@ -1,0 +1,38 @@
+<script>
+  import { Background, Controls, SvelteFlow } from '@xyflow/svelte';
+  import '@xyflow/svelte/dist/style.css';
+  import DeviceNode from './DeviceNode.svelte';
+  import NetworkNode from './NetworkNode.svelte';
+  import { layout } from '../lib/layout.js';
+
+  let { graph, summary, highlight = new Set(), selected = null, onselect } = $props();
+  let width = $state(window.innerWidth); // first layout already fits the screen (fitView runs once)
+  const nodeTypes = { device: DeviceNode, network: NetworkNode };
+
+  let nodes = $state.raw([]);
+  let edges = $state.raw([]);
+  $effect(() => {
+    const l = layout(graph, summary, { highlight, selected, maxCols: width < 700 ? 2 : width < 1000 ? 4 : 6 });
+    nodes = l.nodes;
+    edges = l.edges;
+  });
+</script>
+
+<div class="map" bind:clientWidth={width}>
+  <SvelteFlow bind:nodes bind:edges {nodeTypes} fitView colorMode="system" minZoom={0.2} maxZoom={1.6}
+              nodesDraggable={false} nodesConnectable={false} proOptions={{ hideAttribution: true }}
+              onnodeclick={({ node }) => node.type === 'device' && node.id !== 'internet' && onselect?.(node.id)}
+              onpaneclick={() => onselect?.(null)}>
+    <Background gap={24} />
+    <Controls showLock={false} />
+  </SvelteFlow>
+</div>
+
+<style>
+  .map { width: 100%; height: 100%; }
+  .map :global(.svelte-flow) { --xy-background-color: var(--bg); --xy-edge-stroke: var(--text-3);
+    --xy-controls-button-background-color: var(--surface); --xy-controls-button-color: var(--text);
+    --xy-controls-button-border-color: var(--line); --xy-node-border-radius: var(--r); }
+  .map :global(.svelte-flow__node) { padding: 0; border: 0; background: none; box-shadow: none; }
+  .map :global(.svelte-flow__edge.hosts path) { stroke-dasharray: 4 4; }
+</style>

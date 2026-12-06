@@ -1,0 +1,38 @@
+<script>
+  import { Handle, Position } from '@xyflow/svelte';
+  import { iconPath, label } from '../lib/devices.js';
+  let { data } = $props();
+  const internet = $derived(data.kind === 'internet');
+</script>
+
+<div class="node" class:unknown={data.category === 'unknown'} class:stale={data.presence === 'stale'}
+     class:highlight={data.highlight} class:dim={data.dim} class:selected={data.selected} class:internet>
+  <Handle type="target" position={Position.Top} isConnectable={false} />
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d={iconPath(data.category)} /></svg>
+  <div class="text">
+    <div class="name" title={data.name}>{data.name}</div>
+    {#if !internet}<div class="kind">{label(data.category)}{data.presence === 'stale' ? ' · not seen lately' : ''}</div>{/if}
+  </div>
+  <Handle type="source" position={Position.Bottom} isConnectable={false} />
+</div>
+
+<style>
+  .node {
+    width: 184px; height: 60px; display: flex; align-items: center; gap: 10px; padding: 0 12px;
+    background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow);
+    cursor: pointer; transition: opacity 0.15s, box-shadow 0.15s;
+  }
+  .node.internet { cursor: default; background: var(--surface-2); }
+  .node.unknown { border-style: dashed; }
+  .node.unknown svg, .node.stale svg { stroke: var(--text-3); }
+  .node.stale { opacity: 0.7; }
+  .node.dim { opacity: 0.35; }
+  .node.highlight { border-color: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft), var(--shadow); }
+  .node.selected { border-color: var(--accent); box-shadow: var(--focus), var(--shadow); }
+  svg { width: 24px; height: 24px; flex: none; fill: none; stroke: var(--accent); stroke-width: 1.6;
+        stroke-linecap: round; stroke-linejoin: round; }
+  .text { min-width: 0; }
+  .name { font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .kind { font-size: 11px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  :global(.svelte-flow__handle) { opacity: 0; pointer-events: none; }
+</style>

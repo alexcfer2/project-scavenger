@@ -16,13 +16,14 @@ learn how other homelabs do it ([docs/COMMUNITY.md](docs/COMMUNITY.md), opt-in).
 - **Licence:** [AGPL-3.0](LICENSE); the [`schema/`](schema/) folder is Apache-2.0. Contributions under a [CLA](CLA.md): see [CONTRIBUTING.md](CONTRIBUTING.md).
 - **Copyright:** © 2026 brazuca.work.
 
-## Try it (early: no screens yet, results through the API)
+## Try it
 
 ```sh
-docker compose up -d                                   # scans the network it's on, then hourly
-docker compose logs scavenger | grep "Setup code"     # the code for the API, until accounts exist
-curl -H "Authorization: Bearer <setup code>" http://localhost:8088/api/v1/graph
+docker compose up -d                                   # scans the network it's on, then every hour
+docker compose logs scavenger | grep "Setup code"     # asked for once, to create your account
 ```
+
+Then open `http://<this machine>:8088`.
 
 ## Development
 

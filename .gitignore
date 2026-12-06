@@ -9,3 +9,6 @@ __pycache__/
 .env
 /deploy/data/
 /deploy/secrets/
+web/node_modules/
+web/dist/
+app/scavenger/web/

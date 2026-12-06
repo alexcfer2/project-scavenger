@@ -1,0 +1,150 @@
+"""Insights and next steps: what the first screen shows (CONCEPT.md §2, MODEL.md §6).
+
+Insights use only what discovery already observed (no probing for weaknesses: THREAT-MODEL.md §4.4).
+Each one is plain language, says why it matters, and lists the devices it is about.
+"""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from .store import Coverage, Fact, Run
+
+LEVELS = {"action": 3, "worth_a_look": 2, "info": 1}
+SMART = {"camera", "iot_other", "smart_plug_switch", "sensor_hub", "tv_media", "speaker_assistant"}
+INFRA = {"server", "nas", "hypervisor", "computer"}
+ADMIN = {"router", "nas", "hypervisor", "firewall", "switch", "access_point", "printer"}
+HTTPS_PORTS = {443, 8443, 5001, 9443}
+LEGACY = {23: "Telnet", 21: "FTP"}
+
+
+@dataclass
+class Insight:
+    rule: str
+    level: str
+    title: str
+    explanation: str
+    entities: list[str] = field(default_factory=list)
+    next_step: str | None = None
+
+
+@dataclass
+class NextStep:
+    id: str
+    title: str
+    value: str
+    minutes: int
+    available: bool = False  # the action itself arrives in a later milestone
+
+
+def _ports(s: Session) -> dict[str, set[int]]:
+    out: dict[str, set[int]] = {}
+    for f in s.scalars(select(Fact).where(Fact.kind == "port_open", Fact.open.is_(True))).all():
+        if str(f.value.get("port", "")).isdigit():
+            out.setdefault(f.entity_id, set()).add(int(f.value["port"]))
+    return out
+
+
+def _segments(s: Session) -> dict[str, set[str]]:
+    out: dict[str, set[str]] = {}
+    for f in s.scalars(select(Fact).where(Fact.kind == "host_seen", Fact.open.is_(True))).all():
+        out.setdefault(f.entity_id, set()).add(f.scope)
+    return out
+
+
+def _plural(n: int, one: str, many: str | None = None) -> str:
+    return f"{n} {one if n == 1 else (many or one + 's')}"
+
+
+def summarise(s: Session, graph: dict) -> dict:
+    nodes = [n for n in graph["nodes"] if n["presence"] in ("present", "stale")]
+    unknown = [n for n in nodes if n["category"] == "unknown"]
+    networks = sorted({c.scope for c in s.scalars(select(Coverage).where(Coverage.method == "arp-sweep",
+                                                                       Coverage.status == "ok")).all()})
+    return {"devices": len(nodes), "identified": len(nodes) - len(unknown), "unknown": len(unknown),
+            "networks": [n.split(":", 1)[-1] for n in networks]}
+
+
+def insights(s: Session, graph: dict, limit: int = 5) -> list[dict]:
+    nodes = {n["id"]: n for n in graph["nodes"] if n["presence"] in ("present", "stale")}
+    ports, segs = _ports(s), _segments(s)
+    out: list[Insight] = []
+
+    for port, proto in LEGACY.items():
+        hits = [e for e in nodes if port in ports.get(e, set())]
+        if hits:
+            names = ", ".join(nodes[e]["name"] for e in hits[:3])
+            out.append(Insight(f"legacy-{proto.lower()}", "action",
+                               f"{names} {'accepts' if len(hits) == 1 else 'accept'} {proto}",
+                               f"{proto} sends passwords across your network unencrypted. Turn it off if you "
+                               "don't need it, or use SSH or SFTP instead.", hits))
+
+    plain = [e for e, n in nodes.items() if n["category"] in ADMIN and 80 in ports.get(e, set())
+             and not (ports.get(e, set()) & HTTPS_PORTS)]
+    if plain:
+        first = nodes[plain[0]]["name"]
+        title = (f"{first}'s web page is reachable without HTTPS" if len(plain) == 1
+                 else f"{_plural(len(plain), 'admin page')} reachable without HTTPS")
+        out.append(Insight("admin-without-https", "worth_a_look", title,
+                           "Passwords typed there travel unencrypted across your network. Most devices can "
+                           "switch HTTPS on in their settings.", plain))
+
+    by_seg: dict[str, set[str]] = {}
+    for e in nodes:
+        for seg in segs.get(e, ()):
+            by_seg.setdefault(seg, set()).add(e)
+    mixed: list[str] = []
+    for members in by_seg.values():
+        smart = [e for e in members if nodes[e]["category"] in SMART]
+        if smart and any(nodes[e]["category"] in INFRA for e in members):
+            mixed += smart
+    if mixed:
+        kinds = sorted({nodes[e]["category"] for e in mixed})
+        what = "Cameras" if kinds == ["camera"] else "Cameras and smart devices" if "camera" in kinds \
+            else "Smart devices"
+        out.append(Insight("smart-devices-with-servers", "worth_a_look", f"{what} share a network with your servers",
+                           "If one of them is compromised, it can reach everything else. Many homelabs give "
+                           "them their own network (a VLAN).", sorted(set(mixed)), "design"))
+
+    runs = s.scalars(select(Run).where(Run.finished_at.is_not(None)).order_by(Run.started_at.desc()).limit(2)).all()
+    if len(runs) == 2:
+        seen = s.scalars(select(Fact).where(Fact.kind == "host_seen", Fact.open.is_(True))).all()
+        new = sorted({f.entity_id for f in seen if f.first_seen >= runs[0].started_at and f.entity_id in nodes})
+        if new:
+            out.append(Insight("new-devices", "worth_a_look", f"{_plural(len(new), 'new device')} since the last scan",
+                               "Check you recognise them.", new))
+
+    unknown = [e for e, n in nodes.items() if n["category"] == "unknown"]
+    silent = [e for e in unknown if not ports.get(e)]
+    if unknown:
+        out.append(Insight("unidentified", "info", f"{_plural(len(unknown), 'device')} not identified yet",
+                           "They answer on the network but show nothing Scavenger recognises"
+                           + (", often because a firewall hides their services." if silent else ".")
+                           + " Naming them completes your map.", unknown, "name-devices"))
+
+    summary = summarise(s, graph)
+    if len(summary["networks"]) == 1:
+        out.append(Insight("one-network", "info", f"Scavenger sees one network ({summary['networks'][0]})",
+                           "If your router has more networks (VLANs) for Wi-Fi, guests or smart devices, "
+                           "connecting it lets Scavenger see those too.", [], "connect-router"))
+
+    out.sort(key=lambda i: -LEVELS[i.level])
+    return [asdict(i) for i in out[:limit]]
+
+
+def next_steps(graph: dict) -> list[dict]:
+    nodes = [n for n in graph["nodes"] if n["presence"] in ("present", "stale")]
+    unknown = sum(1 for n in nodes if n["category"] == "unknown")
+    steps = []
+    if unknown:
+        steps.append(NextStep("name-devices", f"Name {_plural(unknown, 'unknown device')}",
+                              "Get a complete inventory", 2))
+    steps.append(NextStep("connect-router", "Connect your router", "See every network and device, not just this one",
+                          2))
+    if any(n["category"] == "hypervisor" for n in nodes):
+        steps.append(NextStep("connect-proxmox", "Connect Proxmox", "See which VMs and containers run where", 1))
+    steps.append(NextStep("design", "Design how you want it", "Scavenger will tell you when reality drifts", 5))
+    return [asdict(x) for x in steps]

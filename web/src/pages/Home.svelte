@@ -1,0 +1,156 @@
+<script>
+  import { onDestroy, onMount } from 'svelte';
+  import { api } from '../lib/api.js';
+  import { ago } from '../lib/devices.js';
+  import NetworkMap from '../components/NetworkMap.svelte';
+  import Inspector from '../components/Inspector.svelte';
+
+  let { user, onlogout } = $props();
+
+  let home = $state(null);
+  let error = $state('');
+  let selected = $state(null);
+  let focus = $state(null); // the insight whose devices are highlighted
+  let timer;
+
+  const highlight = $derived(new Set(focus?.entities ?? []));
+  const scanning = $derived(home?.scan.running ?? false);
+  const firstScan = $derived(home && home.summary.devices === 0 && (scanning || !home.scan.last_finished));
+
+  async function load() {
+    try {
+      home = await api('/home');
+      error = '';
+    } catch (e) {
+      if (e.status === 401) return onlogout();
+      error = e.message;
+    }
+    clearTimeout(timer);
+    timer = setTimeout(load, home?.scan.running ? 2000 : 60000);
+  }
+  onMount(load);
+  onDestroy(() => clearTimeout(timer));
+
+  async function scanNow() {
+    await api('/scans', { method: 'POST' });
+    setTimeout(load, 500);
+  }
+  async function signOut() {
+    await api('/logout', { method: 'POST' });
+    onlogout();
+  }
+  function toggleInsight(i) {
+    focus = focus === i ? null : i;
+    selected = null;
+  }
+</script>
+
+<div class="app">
+  <header class="row">
+    <img src="/icon.svg" alt="" class="logo" />
+    <strong>Scavenger</strong>
+    <div class="grow"></div>
+    {#if home && !firstScan}
+      <span class="muted small desktop-only">
+        {scanning ? 'Scanning…' : home.scan.last_finished ? `Last scan ${ago(home.scan.last_finished)}` : ''}
+      </span>
+      <button onclick={scanNow} disabled={scanning}>{scanning ? 'Scanning…' : 'Scan now'}</button>
+    {/if}
+    <button class="ghost" onclick={signOut} title="Signed in as {user.name}">Sign out</button>
+  </header>
+
+  {#if error}
+    <div class="center"><p class="error">{error}</p></div>
+  {:else if !home}
+    <div class="center muted">Loading…</div>
+  {:else if firstScan}
+    <div class="center first">
+      <div class="pulse"></div>
+      <h1>Looking around your network…</h1>
+      <p class="muted">{home.scan.devices_found ? `${home.scan.devices_found} devices so far` : 'This takes about a minute.'}</p>
+    </div>
+  {:else}
+    <main>
+      <section class="mapcol">
+        <div class="summary">
+          <div class="big">{home.summary.devices}</div>
+          <div>
+            <div><strong>devices on your network</strong></div>
+            <div class="muted small">
+              {home.summary.unknown ? `${home.summary.identified} identified, ${home.summary.unknown} not yet` : 'All identified'}
+            </div>
+          </div>
+        </div>
+        <div class="mapbox card">
+          <NetworkMap graph={home.graph} summary={home.summary} {highlight} {selected}
+                      onselect={(id) => { selected = id; if (id) focus = null; }} />
+        </div>
+      </section>
+
+      <section class="side">
+        {#if selected}
+          <Inspector id={selected} onclose={() => (selected = null)} />
+        {:else}
+          <h3>What we noticed</h3>
+          <div class="list">
+            {#each home.insights as i (i.rule)}
+              <button class="insight card {i.level}" class:on={focus === i} onclick={() => toggleInsight(i)}>
+                <span class="dot"></span>
+                <span class="body">
+                  <span class="title">{i.title}</span>
+                  <span class="small muted">{i.explanation}</span>
+                </span>
+              </button>
+            {:else}
+              <p class="muted">Nothing worth your attention right now.</p>
+            {/each}
+          </div>
+
+          <h3>Next steps</h3>
+          <div class="list">
+            {#each home.next_steps as s (s.id)}
+              <div class="step card" class:soon={!s.available}>
+                <div class="row"><span class="title grow">{s.title}</span><span class="small muted">{s.minutes} min</span></div>
+                <div class="small muted">{s.value}</div>
+                {#if !s.available}<div class="small faint">Coming soon</div>{/if}
+              </div>
+            {/each}
+          </div>
+        {/if}
+      </section>
+    </main>
+  {/if}
+</div>
+
+<style>
+  .app { height: 100%; display: flex; flex-direction: column; }
+  header { padding: 10px var(--s4); border-bottom: 1px solid var(--line); background: var(--surface); gap: var(--s3); }
+  .logo { width: 26px; height: 26px; }
+  .center { flex: 1; display: grid; place-items: center; align-content: center; gap: 8px; text-align: center; padding: var(--s4); }
+  .first h1 { margin-top: 16px; }
+  .pulse { width: 56px; height: 56px; border-radius: 50%; background: var(--accent); justify-self: center;
+           animation: pulse 1.6s ease-in-out infinite; }
+  @keyframes pulse { 0%, 100% { transform: scale(0.8); opacity: 0.5; } 50% { transform: scale(1); opacity: 1; } }
+  main { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 360px; gap: var(--s4); padding: var(--s4); }
+  .mapcol { display: flex; flex-direction: column; min-height: 0; gap: var(--s3); }
+  .summary { display: flex; align-items: center; gap: var(--s3); }
+  .mapbox { flex: 1; min-height: 360px; padding: 0; overflow: hidden; }
+  .side { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--s3); }
+  .side h3 { margin-top: var(--s2); }
+  .list { display: flex; flex-direction: column; gap: var(--s2); }
+  .insight { display: flex; gap: 12px; text-align: left; padding: 14px 16px; border: 1px solid transparent; width: 100%; }
+  .insight.on { border-color: var(--warn); }
+  .insight .body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .title { font-weight: 600; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 6px; flex: none; background: var(--text-3); }
+  .insight.worth_a_look .dot { background: var(--warn); }
+  .insight.action .dot { background: var(--negative); }
+  .step { padding: 14px 16px; display: flex; flex-direction: column; gap: 2px; }
+  .step.soon { opacity: 0.85; }
+  @media (max-width: 900px) {
+    main { display: flex; flex-direction: column; overflow-y: auto; }
+    .mapcol { flex: none; }
+    .mapbox { flex: none; height: 65vh; min-height: 0; }
+    .side { flex: none; overflow: visible; }
+  }
+</style>

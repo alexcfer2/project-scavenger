@@ -155,6 +155,25 @@ class Ambiguity(Base):
     resolved: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
+class User(Base):
+    __tablename__ = "users"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    name: Mapped[str] = mapped_column(String(80))
+    username: Mapped[str] = mapped_column(String(80), unique=True)
+    password_hash: Mapped[str] = mapped_column(String(256))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=now)
+
+
+class SessionRow(Base):
+    """Login sessions. Only a hash of the token is stored."""
+
+    __tablename__ = "sessions"
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=now)
+    last_seen: Mapped[datetime] = mapped_column(UTCDateTime(), default=now)
+
+
 def open_store(url: str = "sqlite://") -> sessionmaker[Session]:
     """Open (and create) the database. File databases use WAL and a busy timeout."""
     if url == "sqlite://":  # in-memory (tests): one shared connection, or each would see an empty DB

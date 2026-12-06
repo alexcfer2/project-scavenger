@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime
 
 from sqlalchemy import select
@@ -14,6 +15,14 @@ from .store import Fact, IdentifierRow, Relationship
 
 LOCAL_SUFFIXES = (".localdomain", ".local", ".lan", ".home", ".home.arpa", ".internal")
 NAME_PREFERENCE = ("name/dns", "name/mdns")  # DNS names are usually chosen by people; mDNS ones often aren't
+
+
+_MACHINE_MADE = re.compile(r"^[0-9a-f]{12,}(-[a-z0-9]+)?$|^[0-9a-f]{8}-[0-9a-f]{4}-", re.IGNORECASE)
+
+
+def is_useful_name(name: str) -> bool:
+    """Skip names no person chose, like Home Assistant's random mDNS host "85695cd6ecb8...-hap"."""
+    return bool(name) and not _MACHINE_MADE.match(tidy(name))
 
 
 def tidy(name: str) -> str:
@@ -30,12 +39,16 @@ def display_name(s: Session, entity_id: str, label: str | None) -> str:
                                          Fact.open.is_(True)).order_by(Fact.last_seen.desc())).all()
     ranked = sorted(facts, key=lambda f: NAME_PREFERENCE.index(f.key) if f.key in NAME_PREFERENCE else 99)
     for f in ranked:
-        if f.value.get("name"):
+        if is_useful_name(str(f.value.get("name", ""))):
             return tidy(str(f.value["name"]))
     ident = s.scalars(select(IdentifierRow).where(IdentifierRow.entity_id == entity_id,
                                                   IdentifierRow.active.is_(True),
                                                   IdentifierRow.type.in_(["hostname", "ipv4", "mac"]))
                       .order_by(IdentifierRow.type)).first()
+    if ident and ident.type == "hostname" and not is_useful_name(ident.value):
+        ident = s.scalars(select(IdentifierRow).where(IdentifierRow.entity_id == entity_id,
+                                                      IdentifierRow.active.is_(True),
+                                                      IdentifierRow.type == "ipv4")).first() or ident
     return tidy(ident.value) if ident else "Unknown device"
 
 

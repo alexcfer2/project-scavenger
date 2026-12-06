@@ -14,6 +14,7 @@ dependencies = [
   "fastapi>=0.111,<1",
   "uvicorn>=0.30,<1",
   "zeroconf>=0.132,<1",
+  "argon2-cffi>=23.1,<26",
 ]
 
 [project.optional-dependencies]
@@ -21,6 +22,9 @@ dev = ["pytest>=8", "jsonschema>=4.22", "ruff>=0.5", "httpx>=0.27"]
 
 [tool.setuptools.packages.find]
 include = ["scavenger*"]
+
+[tool.setuptools.package-data]
+scavenger = ["web/**/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -50,6 +50,38 @@ RULES = [
 ]
 
 
+# Homelab hostnames are often telling ("pve1", "truenas", "pihole"). Used only when ports say little.
+NAME_HINTS = [
+    (r"(^|[-_.])(pve|proxmox)", "hypervisor", "its name suggests Proxmox"),
+    (r"truenas|synology|unraid|(^|[-_.])nas([-_.\d]|$)|diskstation", "nas", "its name suggests a NAS"),
+    (r"opnsense|pfsense|router|gateway|mikrotik|unifi-?gw|udm", "router", "its name suggests a router"),
+    (r"pihole|pi-hole|adguard", "server", "its name suggests a DNS server"),
+    (r"(^|[-_.])(cam|camera|ipcam|doorbell)", "camera", "its name suggests a camera"),
+    (r"printer|laserjet|officejet|epson|brother", "printer", "its name suggests a printer"),
+    (r"iphone|android|pixel|galaxy", "phone", "its name suggests a phone"),
+    (r"ipad|tablet", "tablet", "its name suggests a tablet"),
+    (r"chromecast|appletv|apple-tv|roku|(^|[-_.])tv([-_.\d]|$)", "tv_media", "its name suggests a TV or media player"),
+]
+
+
+def names_of(s: Session, entity_id: str) -> list[str]:
+    from .store import IdentifierRow
+    names = [r.value for r in s.scalars(select(IdentifierRow).where(
+        IdentifierRow.entity_id == entity_id, IdentifierRow.type == "hostname", IdentifierRow.active.is_(True))).all()]
+    names += [str(f.value.get("name", "")) for f in s.scalars(select(Fact).where(
+        Fact.entity_id == entity_id, Fact.kind == "name", Fact.open.is_(True))).all()]
+    return [n.lower() for n in names if n]
+
+
+def from_name(s: Session, entity_id: str) -> tuple[str, float, str] | None:
+    import re
+    for name in names_of(s, entity_id):
+        for pattern, category, reason in NAME_HINTS:
+            if re.search(pattern, name):
+                return category, 0.5, reason
+    return None
+
+
 def signature(s: Session, entity_id: str) -> dict:
     facts = s.scalars(select(Fact).where(Fact.entity_id == entity_id, Fact.open.is_(True))).all()
     ports = sorted({int(f.value["port"]) for f in facts
@@ -83,8 +115,10 @@ def classify(s: Session, entity_id: str) -> tuple[str, float, str]:
             continue
         if not (rule.role or rule.ports or rule.any_ports or rule.mdns):
             continue
+        if rule.confidence < 0.5 and (hint := from_name(s, entity_id)):
+            return hint  # a generic port rule ("reachable by SSH") says less than a telling name
         return rule.category, rule.confidence, rule.reason
-    return "unknown", 0.0, "not enough information yet"
+    return from_name(s, entity_id) or ("unknown", 0.0, "not enough information yet")
 
 
 def apply_classification(s: Session, entity_id: str) -> None:

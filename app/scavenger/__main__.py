@@ -8,7 +8,8 @@ from contextlib import asynccontextmanager
 
 import uvicorn
 
-from .api import create_app, load_or_create_setup_code
+from .api import create_app
+from .auth import Accounts, SetupCode
 from .config import from_env
 from .discovery.scan import Scanner
 from .model.engine import Engine
@@ -22,11 +23,14 @@ def main() -> None:
     cfg.data_dir.mkdir(parents=True, exist_ok=True)
     engine = Engine(open_store(cfg.db_url))
     scanner = Scanner(cfg, engine)
-    code = load_or_create_setup_code(cfg.data_dir)
-    log.info("Scavenger is starting on port %d.", cfg.port)
-    log.info("Setup code: %s  (needed to use Scavenger until you create your account)", code)
+    setup = SetupCode(cfg.data_dir)
+    log.info("Scavenger is starting. Open http://<this machine>:%d in your browser.", cfg.port)
+    if not Accounts(engine.sessions).has_users():
+        log.info("Setup code: %s  (you'll be asked for it once, to create your account)", setup.get_or_create())
+    else:
+        setup.consume()
 
-    app = create_app(scanner, code)
+    app = create_app(scanner, setup)
 
     @asynccontextmanager
     async def lifespan(_app):  # noqa: ANN001, ANN202

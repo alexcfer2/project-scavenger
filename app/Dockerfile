@@ -13,6 +13,14 @@ COPY app/helper/arpsweep.c /tmp/arpsweep.c
 RUN gcc -O2 -Wall -Wextra -Werror -D_FORTIFY_SOURCE=2 -fstack-protector-strong -fPIE -pie \
         -Wl,-z,relro,-z,now -o /tmp/arpsweep /tmp/arpsweep.c
 
+# The web app (Svelte), built once and served by the Python app.
+FROM node:22-slim AS web
+WORKDIR /web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY web/ ./
+RUN npm run build
+
 FROM base AS deps
 COPY app/pyproject.toml ./
 RUN mkdir scavenger && pip install . && pip uninstall -y scavenger && rm -rf scavenger build
@@ -34,6 +42,7 @@ RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends libcap2
  && find / -xdev -type f -perm /6000 -exec chmod a-s {} + \
  && test -z "$(find / -xdev -type f -perm /6000)"
 COPY app/ ./
+COPY --from=web /web/dist ./scavenger/web
 RUN pip install --no-deps . && rm -rf build && mkdir -p /data && chown scavenger:scavenger /data
 USER scavenger
 VOLUME ["/data"]

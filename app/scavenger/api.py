@@ -1,88 +1,205 @@
-"""HTTP API (M2: read-only results + trigger a scan). The web UI (M3) is built on the same API.
+"""HTTP API and the web app (THREAT-MODEL.md §4.2).
 
-Until accounts exist (M3), every call needs the setup code printed in the container log
-(THREAT-MODEL.md §4.2): `Authorization: Bearer <setup code>`.
+First run: the setup code from the container log claims the instance and creates the account; after that,
+everything needs a signed-in session (HttpOnly, SameSite=Strict cookie).
 """
 
 from __future__ import annotations
 
-import secrets
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, HTTPException, Request, status
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi import Cookie, Depends, FastAPI, HTTPException, Request, Response, status
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 
+from .auth import COOKIE, Accounts, RateLimiter, SetupCode, password_problem
 from .discovery.scan import Scanner
-from .model.graph import build_graph
-from .model.store import Coverage, Run
+from .model.graph import build_graph, display_name
+from .model.insights import insights, next_steps, summarise
+from .model.presence import presence
+from .model.store import Coverage, Entity, Fact, IdentifierRow, Run, User
 
-_bearer = HTTPBearer(auto_error=False)
-Credentials = Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)]
-
-
-def load_or_create_setup_code(data_dir: Path) -> str:
-    path = data_dir / "setup-code"
-    if path.exists():
-        return path.read_text().strip()
-    code = secrets.token_urlsafe(18)
-    path.touch(mode=0o600)
-    path.write_text(code + "\n")
-    return code
+WEB_DIR = Path(__file__).parent / "web"
 
 
-def create_app(scanner: Scanner, setup_code: str) -> FastAPI:
-    app = FastAPI(title="Scavenger", version="0.1.0", docs_url=None, redoc_url=None)
+class SetupIn(BaseModel):
+    code: str = Field(min_length=1, max_length=64)
+    name: str = Field(min_length=1, max_length=80)
+    username: str = Field(min_length=1, max_length=80, pattern=r"^[A-Za-z0-9._@-]+$")
+    password: str = Field(min_length=1, max_length=256)
+
+
+class LoginIn(BaseModel):
+    username: str = Field(min_length=1, max_length=80)
+    password: str = Field(min_length=1, max_length=256)
+
+
+def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR) -> FastAPI:
+    app = FastAPI(title="Scavenger", version="0.1.0", docs_url=None, redoc_url=None, openapi_url=None)
     sessions = scanner.engine.sessions
+    accounts = Accounts(sessions)
+    limiter = RateLimiter()
 
-    def auth(creds: Credentials) -> None:
-        if creds is None or not secrets.compare_digest(creds.credentials.encode(), setup_code.encode()):
-            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Setup code required",
-                                headers={"WWW-Authenticate": "Bearer"})
+    def client(request: Request) -> str:
+        return request.client.host if request.client else "unknown"
+
+    def current_user(scavenger_session: Annotated[str | None, Cookie()] = None) -> User:
+        user = accounts.user_for(scavenger_session)
+        if user is None:
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Please sign in.")
+        return user
+
+    signed_in = [Depends(current_user)]
+
+    def set_cookie(request: Request, response: Response, token: str) -> None:
+        response.set_cookie(COOKIE, token, httponly=True, samesite="strict", secure=request.url.scheme == "https",
+                            max_age=60 * 60 * 24 * 60, path="/")
 
     @app.middleware("http")
-    async def security_headers(request: Request, call_next):  # noqa: ANN001, ANN202
+    async def guard(request: Request, call_next):  # noqa: ANN001, ANN202
+        # State-changing requests must come from this site (with SameSite=Strict cookies, this stops CSRF).
+        origin = request.headers.get("origin")
+        if request.method not in ("GET", "HEAD", "OPTIONS") and origin is not None:
+            host = request.headers.get("host", "")
+            if origin.split("://", 1)[-1] != host:
+                return JSONResponse({"detail": "Cross-site request refused."}, status_code=403)
         resp = await call_next(request)
-        resp.headers["Content-Security-Policy"] = "default-src 'self'; frame-ancestors 'none'"
+        resp.headers["Content-Security-Policy"] = (
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+            "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
         resp.headers["X-Content-Type-Options"] = "nosniff"
         resp.headers["Referrer-Policy"] = "no-referrer"
         resp.headers["X-Frame-Options"] = "DENY"
-        resp.headers["Cache-Control"] = "no-store"
+        if request.url.path.startswith("/api/"):
+            resp.headers["Cache-Control"] = "no-store"
         return resp
 
+    # ---- health and session ---------------------------------------------------------------------------
     @app.get("/healthz")
     def healthz() -> dict:
         return {"status": "ok"}
 
-    @app.get("/api/v1/status", dependencies=[Depends(auth)])
-    def get_status() -> dict:
+    @app.get("/api/v1/session")
+    def get_session(scavenger_session: Annotated[str | None, Cookie()] = None) -> dict:
+        user = accounts.user_for(scavenger_session)
+        return {"claimed": accounts.has_users(), "user": {"name": user.name} if user else None}
+
+    @app.post("/api/v1/setup", status_code=201)
+    def do_setup(body: SetupIn, request: Request, response: Response) -> dict:
+        key = client(request)
+        if limiter.blocked(key):
+            raise HTTPException(429, "Too many attempts. Wait a minute and try again.")
+        if accounts.has_users():
+            raise HTTPException(409, "Scavenger is already set up. Sign in instead.")
+        if not setup.check(body.code):
+            limiter.fail(key)
+            raise HTTPException(403, "That setup code isn't right. Copy it from the container log.")
+        if problem := password_problem(body.password):
+            raise HTTPException(422, problem)
+        user = accounts.create(body.name.strip(), body.username.strip(), body.password)
+        setup.consume()
+        limiter.reset(key)
+        set_cookie(request, response, accounts.start_session(user.id))
+        return {"name": user.name}
+
+    @app.post("/api/v1/login")
+    def login(body: LoginIn, request: Request, response: Response) -> dict:
+        key = client(request)
+        if limiter.blocked(key):
+            raise HTTPException(429, "Too many attempts. Wait a minute and try again.")
+        user = accounts.verify(body.username, body.password)
+        if user is None:
+            limiter.fail(key)
+            raise HTTPException(401, "Wrong username or password.")
+        limiter.reset(key)
+        set_cookie(request, response, accounts.start_session(user.id))
+        return {"name": user.name}
+
+    @app.post("/api/v1/logout")
+    def logout(response: Response, scavenger_session: Annotated[str | None, Cookie()] = None) -> dict:
+        accounts.end_session(scavenger_session)
+        response.delete_cookie(COOKIE, path="/")
+        return {"ok": True}
+
+    # ---- the network ----------------------------------------------------------------------------------
+    def scan_status() -> dict:
         st = scanner.status
         return {"running": st.running, "last_run": st.last_run, "last_started": st.last_started,
                 "last_finished": st.last_finished, "next_run": st.next_run,
                 "devices_found": st.devices_found, "segments": st.segments, "notes": st.notes}
 
-    @app.get("/api/v1/graph", dependencies=[Depends(auth)])
+    @app.get("/api/v1/home", dependencies=signed_in)
+    def home() -> dict:
+        with sessions.begin() as s:
+            graph = build_graph(s)
+            return {"summary": summarise(s, graph), "insights": insights(s, graph), "next_steps": next_steps(graph),
+                    "graph": graph, "scan": scan_status()}
+
+    @app.get("/api/v1/status", dependencies=signed_in)
+    def get_status() -> dict:
+        return scan_status()
+
+    @app.get("/api/v1/graph", dependencies=signed_in)
     def get_graph() -> dict:
         with sessions.begin() as s:
             return build_graph(s)
 
-    @app.get("/api/v1/runs", dependencies=[Depends(auth)])
+    @app.get("/api/v1/devices/{entity_id}", dependencies=signed_in)
+    def device(entity_id: str) -> dict:
+        with sessions() as s:
+            ent = s.get(Entity, entity_id)
+            if ent is None or ent.merged_into:
+                raise HTTPException(404, "No such device.")
+            idents = s.scalars(select(IdentifierRow).where(IdentifierRow.entity_id == entity_id,
+                                                           IdentifierRow.active.is_(True))).all()
+            facts = s.scalars(select(Fact).where(Fact.entity_id == entity_id, Fact.open.is_(True))).all()
+            p = presence(s, entity_id)
+            seen = [f for f in facts if f.kind == "host_seen"]
+            return {
+                "id": ent.id, "name": display_name(s, ent.id, ent.label), "type": ent.type,
+                "category": ent.category, "category_reason": ent.category_reason,
+                "confidence": ent.category_confidence, "presence": p.state,
+                "first_seen": min((f.first_seen for f in seen), default=None),
+                "last_seen": max((f.last_seen for f in seen), default=None),
+                "addresses": sorted(i.value for i in idents if i.type in ("ipv4", "ipv6")),
+                "macs": sorted(i.value for i in idents if i.type == "mac"),
+                "names": sorted({i.value for i in idents if i.type == "hostname"}),
+                "ports": sorted(int(f.value["port"]) for f in facts if f.kind == "port_open"
+                                and str(f.value.get("port", "")).isdigit()),
+                "services": sorted({str(f.value.get("type")) for f in facts if f.kind == "mdns_service"}),
+                "sources": sorted({src for f in facts for src in (f.sources or [])}),
+            }
+
+    @app.get("/api/v1/runs", dependencies=signed_in)
     def get_runs() -> list[dict]:
         with sessions() as s:
             runs = s.scalars(select(Run).order_by(Run.started_at.desc()).limit(20)).all()
-            out = []
-            for r in runs:
-                cov = s.scalars(select(Coverage).where(Coverage.run_id == r.id)).all()
-                out.append({"id": r.id, "started_at": r.started_at, "finished_at": r.finished_at,
-                            "coverage": [{"scope": c.scope, "method": c.method, "status": c.status} for c in cov]})
-            return out
+            return [{"id": r.id, "started_at": r.started_at, "finished_at": r.finished_at,
+                     "coverage": [{"scope": c.scope, "method": c.method, "status": c.status}
+                                  for c in s.scalars(select(Coverage).where(Coverage.run_id == r.id)).all()]}
+                    for r in runs]
 
-    @app.post("/api/v1/scans", status_code=status.HTTP_202_ACCEPTED, dependencies=[Depends(auth)])
+    @app.post("/api/v1/scans", status_code=status.HTTP_202_ACCEPTED, dependencies=signed_in)
     def start_scan() -> dict:
         if scanner.status.running:
             return {"started": False, "reason": "A scan is already running."}
         scanner.trigger()
         return {"started": True}
+
+    # ---- the web app ----------------------------------------------------------------------------------
+    if (web_dir / "index.html").exists():
+        app.mount("/assets", StaticFiles(directory=web_dir / "assets"), name="assets")
+
+        @app.get("/{path:path}", include_in_schema=False)
+        def spa(path: str) -> FileResponse:
+            if path.startswith("api/"):
+                raise HTTPException(404)
+            candidate = (web_dir / path).resolve()
+            if path and candidate.is_file() and web_dir.resolve() in candidate.parents:
+                return FileResponse(candidate)
+            return FileResponse(web_dir / "index.html")
 
     return app

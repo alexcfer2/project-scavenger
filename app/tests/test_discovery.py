@@ -3,10 +3,8 @@
 import asyncio
 import ipaddress
 
-from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from scavenger.api import create_app
 from scavenger.config import Config
 from scavenger.discovery.collectors import MdnsService, OpenPort, parse_arpsweep
 from scavenger.discovery.scan import Scanner
@@ -102,22 +100,6 @@ def test_a_failed_sweep_is_recorded_and_nothing_goes_missing():
         statuses = [c.status for c in s.scalars(select(Coverage).where(Coverage.method == "arp-sweep")).all()]
         assert statuses.count("failed") == 4
         assert all(n["presence"] == "present" for n in build_graph(s)["nodes"])
-
-
-def test_api_requires_the_setup_code():
-    sc = make_scanner(FakeNet())
-    asyncio.run(sc.run_once())
-    client = TestClient(create_app(sc, "s3cret-code"))
-    assert client.get("/healthz").json() == {"status": "ok"}
-    assert client.get("/api/v1/graph").status_code == 401
-    assert client.get("/api/v1/graph", headers={"Authorization": "Bearer wrong"}).status_code == 401
-    r = client.get("/api/v1/graph", headers={"Authorization": "Bearer s3cret-code"})
-    assert r.status_code == 200 and len(r.json()["nodes"]) == 3
-    assert "default-src 'self'" in r.headers["Content-Security-Policy"]
-    st = client.get("/api/v1/status", headers={"Authorization": "Bearer s3cret-code"}).json()
-    assert st["devices_found"] == 3 and st["running"] is False
-    runs = client.get("/api/v1/runs", headers={"Authorization": "Bearer s3cret-code"}).json()
-    assert runs[0]["coverage"]
 
 
 def test_default_gateway_is_read_from_the_routing_table(tmp_path):
