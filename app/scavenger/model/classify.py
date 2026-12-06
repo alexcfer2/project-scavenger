@@ -31,6 +31,7 @@ WEB = frozenset({80, 443, 3000, 8080, 8443, 9000})
 
 # First match wins: specific before generic.
 RULES = [
+    Rule("server", 1.0, "this is the machine Scavenger runs on", role="self"),
     Rule("router", 0.95, "your network's gateway", role="gateway"),
     Rule("hypervisor", 0.9, "Proxmox web interface (port 8006)", ports=frozenset({8006})),
     Rule("nas", 0.8, "file sharing and a NAS web interface (ports 445, 5000)", ports=frozenset({445}),
@@ -58,7 +59,14 @@ NAME_HINTS = [
     (r"pihole|pi-hole|adguard", "server", "its name suggests a DNS server"),
     (r"(^|[-_.])(cam|camera|ipcam|doorbell)", "camera", "its name suggests a camera"),
     (r"printer|laserjet|officejet|epson|brother", "printer", "its name suggests a printer"),
-    (r"iphone|android|pixel|galaxy", "phone", "its name suggests a phone"),
+    (r"iphone|android|pixel|galaxy|(^|[-_.])watch([-_.\d]|$)", "phone", "its name suggests a phone or watch"),
+    (r"homepod|echo-?dot|alexa|google-?home|nest-?(mini|hub|audio)|sonos", "speaker_assistant",
+     "its name suggests a smart speaker"),
+    (r"macbook|imac|mac-?mini|surface|laptop|desktop|thinkpad|(^|[-_.])pc([-_.\d]|$)", "computer",
+     "its name suggests a computer"),
+    (r"espressif|esp32|esp8266|(^|[-_.])esp[-_]|tasmota|shelly|sonoff|zigbee|wled|tuya", "iot_other",
+     "its name suggests a smart-home device"),
+    (r"cubo|nanit|owlet|babycam|baby-?monitor", "camera", "its name suggests a baby monitor camera"),
     (r"ipad|tablet", "tablet", "its name suggests a tablet"),
     (r"chromecast|appletv|apple-tv|roku|(^|[-_.])tv([-_.\d]|$)", "tv_media", "its name suggests a TV or media player"),
 ]
@@ -71,6 +79,42 @@ def names_of(s: Session, entity_id: str) -> list[str]:
     names += [str(f.value.get("name", "")) for f in s.scalars(select(Fact).where(
         Fact.entity_id == entity_id, Fact.kind == "name", Fact.open.is_(True))).all()]
     return [n.lower() for n in names if n]
+
+
+# The network card's manufacturer (from the router's ARP table). Only used when ports say little.
+VENDOR_HINTS = [
+    (r"espressif|tuya|shelly|allterco|sonoff|itead|lifx", "iot_other", "its maker builds smart-home devices"),
+    (r"hikvision|dahua|reolink|amcrest|axis comm|uniview|ezviz|wyze", "camera", "its maker builds cameras"),
+    (r"ubiquiti|tp-link corporation|ruckus|aruba|eero", "access_point", "its maker builds network equipment"),
+    (r"sonos|bose|harman", "speaker_assistant", "its maker builds speakers"),
+    (r"amazon|google|nest labs", "speaker_assistant", "its maker builds smart speakers and displays"),
+    (r"synology|qnap|western digital", "nas", "its maker builds NAS devices"),
+    (r"brother|seiko epson|canon|hewlett|xerox|kyocera|lexmark", "printer", "its maker builds printers"),
+    (r"raspberry", "server", "a Raspberry Pi"),
+    (r"philips lighting|signify|ikea of sweden|lutron|ecobee|netatmo", "sensor_hub",
+     "its maker builds smart-home hubs"),
+    (r"roku|nvidia|sony interactive|nintendo|microsoft xbox|valve", "tv_media", "its maker builds media devices"),
+    (r"d&m holdings|denon|marantz|yamaha|onkyo|pioneer|harman kardon", "tv_media",
+     "its maker builds AV receivers and audio"),
+    (r"sungrow|fronius|sma solar|solaredge|enphase|goodwe|growatt", "iot_other", "its maker builds solar inverters"),
+    (r"ai-link|gaoshengda|beken|realtek semiconductor|hui zhou", "iot_other",
+     "its network chip is common in smart devices"),
+    (r"tesla", "iot_other", "a Tesla device"),
+]
+
+
+def vendors_of(s: Session, entity_id: str) -> list[str]:
+    q = select(Fact).where(Fact.entity_id == entity_id, Fact.kind == "interface", Fact.open.is_(True))
+    return [str(f.value.get("vendor", "")).lower() for f in s.scalars(q).all() if f.value.get("vendor")]
+
+
+def from_vendor(s: Session, entity_id: str) -> tuple[str, float, str] | None:
+    import re
+    for vendor in vendors_of(s, entity_id):
+        for pattern, category, reason in VENDOR_HINTS:
+            if re.search(pattern, vendor):
+                return category, 0.45, reason
+    return None
 
 
 def from_name(s: Session, entity_id: str) -> tuple[str, float, str] | None:
@@ -182,10 +226,12 @@ def classify(s: Session, entity_id: str) -> tuple[str, float, str]:
             continue
         if not (rule.role or rule.ports or rule.any_ports or rule.mdns):
             continue
-        if rule.confidence < 0.5 and (hint := from_name(s, entity_id)):
-            return hint  # a generic port rule ("reachable by SSH") says less than a telling name
+        if rule.confidence < 0.75 and (hint := from_name(s, entity_id)):
+            return hint  # a telling name ("HomePod") beats a generic port rule ("DNS server", "web services")
+        if rule.confidence < 0.5 and (hint := from_vendor(s, entity_id)):
+            return hint  # and the maker beats the weakest port rules
         return rule.category, rule.confidence, rule.reason
-    return from_name(s, entity_id) or ("unknown", 0.0, "not enough information yet")
+    return from_name(s, entity_id) or from_vendor(s, entity_id) or ("unknown", 0.0, "not enough information yet")
 
 
 def apply_classification(s: Session, entity_id: str) -> None:

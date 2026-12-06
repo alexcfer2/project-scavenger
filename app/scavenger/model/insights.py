@@ -11,7 +11,7 @@ from dataclasses import asdict, dataclass, field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .store import Coverage, Fact, Run
+from .store import Coverage, Fact, Integration, Run
 
 LEVELS = {"action": 3, "worth_a_look": 2, "info": 1}
 SMART = {"camera", "iot_other", "smart_plug_switch", "sensor_hub", "tv_media", "speaker_assistant"}
@@ -59,13 +59,30 @@ def _plural(n: int, one: str, many: str | None = None) -> str:
     return f"{n} {one if n == 1 else (many or one + 's')}"
 
 
+def router_state(s: Session) -> dict:
+    row = s.get(Integration, "opnsense")
+    return (row.state or {}) if row else {}
+
+
+def network_details(s: Session) -> list[dict]:
+    """Every network Scavenger knows: swept itself and/or reported by the router, with the router's names."""
+    local = sorted({c.scope for c in s.scalars(select(Coverage).where(Coverage.method == "arp-sweep",
+                                                                    Coverage.status == "ok")).all()})
+    out = {sc: {"scope": sc, "subnet": sc.rsplit(":", 1)[-1], "name": None, "vlan": None, "local": True}
+           for sc in local}
+    for n in router_state(s).get("networks", []):
+        entry = out.setdefault(n["scope"], {"scope": n["scope"], "subnet": n["subnet"], "local": False})
+        entry.update(name=n.get("name"), vlan=n.get("vlan"))
+    return sorted(out.values(), key=lambda n: (not n["local"], n["subnet"]))
+
+
 def summarise(s: Session, graph: dict) -> dict:
     nodes = [n for n in graph["nodes"] if n["presence"] in ("present", "stale")]
     unknown = [n for n in nodes if n["category"] == "unknown"]
-    networks = sorted({c.scope for c in s.scalars(select(Coverage).where(Coverage.method == "arp-sweep",
-                                                                       Coverage.status == "ok")).all()})
+    details = network_details(s)
     return {"devices": len(nodes), "identified": len(nodes) - len(unknown), "unknown": len(unknown),
-            "networks": [n.split(":", 1)[-1] for n in networks]}
+            "networks": [n["subnet"] for n in details], "network_details": details,
+            "wan": router_state(s).get("wan") or None}
 
 
 def insights(s: Session, graph: dict, limit: int = 5) -> list[dict]:
@@ -104,22 +121,31 @@ def insights(s: Session, graph: dict, limit: int = 5) -> list[dict]:
         for seg in segs.get(e, ()):
             by_seg.setdefault(seg, set()).add(e)
     mixed: list[str] = []
+    others: set[str] = set()
     for members in by_seg.values():
         smart = [e for e in members if nodes[e]["category"] in SMART]
-        if smart and any(nodes[e]["category"] in INFRA for e in members):
+        infra = {nodes[e]["category"] for e in members if nodes[e]["category"] in INFRA}
+        if smart and infra:
             mixed += smart
+            others |= infra
     if mixed:
         kinds = sorted({nodes[e]["category"] for e in mixed})
         what = "Cameras" if kinds == ["camera"] else "Cameras and smart devices" if "camera" in kinds \
             else "Smart devices"
-        out.append(Insight("smart-devices-with-servers", "worth_a_look", f"{what} share a network with your servers",
+        whom = "computers" if others == {"computer"} else "servers" if "computer" not in others \
+            else "servers and computers"
+        out.append(Insight("smart-devices-with-servers", "worth_a_look", f"{what} share a network with your {whom}",
                            "If one of them is compromised, it can reach everything else. Many homelabs give "
                            "them their own network (a VLAN).", sorted(set(mixed)), "design"))
 
     runs = s.scalars(select(Run).where(Run.finished_at.is_not(None)).order_by(Run.started_at.desc()).limit(2)).all()
     if len(runs) == 2:
+        # Only networks Scavenger was already watching: devices on a newly connected network aren't "new".
+        watched = {c.scope for c in s.scalars(select(Coverage).where(Coverage.status == "ok",
+                                                                     Coverage.run_id == runs[1].id)).all()}
         seen = s.scalars(select(Fact).where(Fact.kind == "host_seen", Fact.open.is_(True))).all()
-        new = sorted({f.entity_id for f in seen if f.first_seen >= runs[0].started_at and f.entity_id in nodes})
+        new = sorted({f.entity_id for f in seen if f.first_seen >= runs[0].started_at and f.entity_id in nodes
+                      and f.scope in watched})
         if new:
             out.append(Insight("new-devices", "worth_a_look", f"{_plural(len(new), 'new device')} since the last scan",
                                "Check you recognise them.", new))
@@ -133,6 +159,16 @@ def insights(s: Session, graph: dict, limit: int = 5) -> list[dict]:
                            + " Naming them completes your map.", unknown, "name-devices"))
 
     summary = summarise(s, graph)
+    wan = summary["wan"] or {}
+    if wan.get("online") is False:
+        out.append(Insight("internet-offline", "action", "Your internet connection is down",
+                           "Your router reports its internet gateway as offline.", []))
+    if wan.get("cgnat"):
+        out.append(Insight("cgnat", "info", "Your internet address is shared (CGNAT)",
+                           f"Your provider gives your router {wan.get('address')}, an address shared with other "
+                           "customers, so nothing on the internet can reach your homelab directly. Remote access "
+                           "needs a tunnel or VPN (like Tailscale or Cloudflare Tunnel), and nothing at home is "
+                           "exposed by accident.", []))
     if len(summary["networks"]) == 1:
         out.append(Insight("one-network", "info", f"Scavenger sees one network ({summary['networks'][0]})",
                            "If your router has more networks (VLANs) for Wi-Fi, guests or smart devices, "

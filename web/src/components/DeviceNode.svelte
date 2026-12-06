@@ -11,6 +11,7 @@
   <svg viewBox="0 0 24 24" aria-hidden="true"><path d={iconPath(data.category)} /></svg>
   <div class="text">
     <div class="name" title={data.name}>{data.name}</div>
+    {#if internet && data.sub}<div class="kind" class:warn={data.warn}>{data.sub}</div>{/if}
     {#if !internet}<div class="kind">{data.product && data.product.toLowerCase() !== data.name.toLowerCase() ? data.product : label(data.category)}{data.presence === 'stale' ? ' · not seen lately' : ''}</div>{/if}
   </div>
   <Handle type="source" position={Position.Bottom} isConnectable={false} />
@@ -34,6 +35,7 @@
         stroke-linecap: round; stroke-linejoin: round; }
   .text { min-width: 0; }
   .name { font-weight: 600; font-size: 14px; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .kind.warn { color: var(--negative); font-weight: 600; }
   .kind { font-size: 12px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   :global(.svelte-flow__handle) { opacity: 0; pointer-events: none; }
 </style>

@@ -87,10 +87,10 @@
         <div class="summary">
           <div class="big">{home.summary.devices}</div>
           <div>
-            <div><strong>devices on your network</strong></div>
+            <div><strong>devices on your {home.summary.networks.length > 1 ? `${home.summary.networks.length} networks` : 'network'}</strong></div>
             <div class="muted small">
               {home.summary.unknown ? `${home.summary.identified} identified, ${home.summary.unknown} not yet` : 'All identified'}
-              · {scanning ? 'scanning now…' : `checked ${ago(home.scan.last_finished)}`}
+              {scanning ? '· scanning now…' : home.scan.last_finished ? `· checked ${ago(home.scan.last_finished)}` : ''}
             </div>
           </div>
         </div>

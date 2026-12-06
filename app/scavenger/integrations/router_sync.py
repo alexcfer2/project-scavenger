@@ -1,0 +1,156 @@
+"""Turn what OPNsense reports into observations: networks (VLANs), devices on them, and the internet link.
+
+Runs at the end of each scan when a router is connected. Read-only; uses the stored, encrypted key.
+"""
+
+from __future__ import annotations
+
+import ipaddress
+import logging
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+
+from ..model.engine import Engine
+from ..model.observations import Identifier, IdType, Kind, Observation, Scope
+from ..model.store import Integration, now
+from ..vault import Vault
+from . import opnsense
+
+log = logging.getLogger("scavenger.router")
+CGNAT = ipaddress.ip_network("100.64.0.0/10")
+
+
+@dataclass
+class RouterNetwork:
+    scope: str
+    name: str
+    subnet: str
+    interface: str
+    vlan: int | None = None
+
+
+@dataclass
+class SyncResult:
+    networks: list[RouterNetwork] = field(default_factory=list)
+    targets: dict[str, list[str]] = field(default_factory=dict)  # scope -> IPs worth a port check
+    wan: dict = field(default_factory=dict)
+    error: str | None = None
+
+
+def _rows(data) -> list[dict]:  # noqa: ANN001
+    if isinstance(data, dict):
+        data = data.get("rows", data.get("items", []))
+    return [r for r in data if isinstance(r, dict)] if isinstance(data, list) else []
+
+
+def _wan_info(interfaces: list[dict], gateways: list[dict]) -> dict:
+    wan = next((i for i in interfaces if i.get("identifier") == "wan"), None)
+    info: dict = {}
+    if wan:
+        addr = str(wan.get("addr4") or "").split("/")[0]
+        info["address"] = addr or None
+        info["link"] = wan.get("status")
+        try:
+            ip = ipaddress.ip_address(addr)
+            info["cgnat"] = ip in CGNAT
+            info["private"] = ip.is_private and ip not in CGNAT
+        except ValueError:
+            pass
+    gw = next((g for g in gateways if g.get("name", "").upper().startswith("WAN")), gateways[0] if gateways else None)
+    if gw:
+        info["gateway"] = gw.get("address")
+        info["online"] = str(gw.get("status_translated", "")).lower() == "online"
+        delay = str(gw.get("delay", "")).replace("ms", "").strip()
+        info["latency_ms"] = round(float(delay), 1) if delay.replace(".", "", 1).isdigit() else None
+    return info
+
+
+def sync(engine: Engine, vault: Vault, run: str, local_scopes: dict[str, str], transport=None) -> SyncResult:  # noqa: ANN001
+    """`local_scopes` maps subnets Scavenger sweeps itself to their scope ids, so the same network gets one id."""
+    result = SyncResult()
+    with engine.sessions() as s:
+        row = s.get(Integration, "opnsense")
+        if row is None:
+            return result
+        url, secret, pem, caps = row.url, row.secret, row.cert_pem, row.capabilities or {}
+    path = {k: (v or {}).get("path") for k, v in caps.items() if (v or {}).get("status") == "ok"}
+    t = datetime.now(UTC)
+    try:
+        cred = vault.decrypt(secret, "opnsense")
+        client = opnsense.Client(url, cred["key"], cred["secret"], cert_pem=pem, transport=transport)
+        try:
+            data = {k: client.get(p)[1] for k, p in path.items() if p}
+        finally:
+            client.close()
+    except (opnsense.OPNsenseError, ValueError, KeyError) as e:
+        result.error = str(e)
+        log.warning("router sync failed: %s", e)
+        with engine.sessions.begin() as s:
+            s.get(Integration, "opnsense").error = result.error
+        return result
+
+    interfaces = _rows(data.get("interfaces"))
+    own_ips = {str(i.get("addr4") or "").split("/")[0] for i in interfaces}  # the router's own addresses
+    by_device: dict[str, RouterNetwork] = {}
+    for i in interfaces:
+        ident, addr = i.get("identifier"), i.get("addr4")
+        if not ident or ident == "wan" or not addr or i.get("device", "").startswith("lo"):
+            continue
+        try:
+            net = ipaddress.ip_interface(addr).network
+        except ValueError:
+            continue
+        if not net.is_private:
+            continue
+        scope = local_scopes.get(str(net)) or f"router:{i.get('device')}:{net}"
+        vlan = i.get("vlan_tag")
+        tag = int(vlan) if str(vlan or "").isdigit() else None
+        by_device[i.get("device")] = RouterNetwork(scope, str(i.get("description") or ident), str(net),
+                                                   str(i.get("device")), tag)
+    result.networks = list(by_device.values())
+    result.wan = _wan_info(interfaces, _rows(data.get("gateways")))
+
+    names = {}  # MAC -> DHCP hostname
+    for lease in _rows(data.get("leases")):
+        mac, host = str(lease.get("hwaddr", "")).upper(), str(lease.get("hostname", "")).strip()
+        if mac and host and host != "*":
+            names[mac] = host
+
+    obs: list[Observation] = []
+    for entry in _rows(data.get("arp")) if "arp" in data else []:
+        netw = by_device.get(entry.get("intf"))
+        mac, ip = str(entry.get("mac", "")), str(entry.get("ip", ""))
+        if netw is None or entry.get("expired") or not mac or "incomplete" in mac or ip in own_ips:
+            continue  # the router's own address on each network is the router itself, not another device
+        try:
+            if ipaddress.ip_address(ip) not in ipaddress.ip_network(netw.subnet):
+                continue
+            subject = [Identifier(type=IdType.MAC, value=mac), Identifier(type=IdType.IPV4, value=ip, scope=netw.scope)]
+        except ValueError:
+            continue
+        host = names.get(subject[0].value) or str(entry.get("hostname") or "").strip(".")
+        if host and host != "?":
+            subject.append(Identifier(type=IdType.HOSTNAME, value=host, scope=netw.scope))
+        scope = Scope(kind="segment", id=netw.scope)
+        base = dict(collector="opnsense", collector_version="0.1.0", run=run, observed_at=t, scope=scope)
+        obs.append(Observation(**base, subject=subject, kind=Kind.HOST_SEEN))
+        vendor = str(entry.get("manufacturer") or "").strip()
+        if vendor:
+            obs.append(Observation(**base, subject=subject[:2], kind=Kind.INTERFACE, data={"mac": subject[0].value,
+                                                                                            "vendor": vendor}))
+        if host and host != "?":
+            obs.append(Observation(**base, subject=subject[1:2], kind=Kind.NAME, data={"name": host, "source": "dhcp"}))
+        if netw.scope not in local_scopes.values():
+            result.targets.setdefault(netw.scope, []).append(ip)
+
+    engine.ingest(obs)
+    for netw in result.networks:
+        if "arp" in path:
+            engine.record_coverage(run, netw.scope, "opnsense-arp", "ok", ["presence", "mac"], t)
+    with engine.sessions.begin() as s:
+        row = s.get(Integration, "opnsense")
+        row.state = {"networks": [n.__dict__ for n in result.networks], "wan": result.wan,
+                     "synced_at": t.isoformat()}
+        row.checked_at, row.error = now(), None
+    log.info("router sync: %d networks, %d observations", len(result.networks), len(obs))
+    return result

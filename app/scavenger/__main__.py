@@ -14,6 +14,7 @@ from .api import create_app
 from .auth import Accounts, SetupCode
 from .config import from_env
 from .discovery.scan import Scanner
+from .integrations import router_sync
 from .model.engine import Engine
 from .model.store import open_store
 from .vault import Vault
@@ -25,7 +26,9 @@ def main() -> None:
     cfg = from_env()
     cfg.data_dir.mkdir(parents=True, exist_ok=True)
     engine = Engine(open_store(cfg.db_url))
-    scanner = Scanner(cfg, engine)
+    key_file = os.environ.get("SCAVENGER_MASTER_KEY_FILE") or str(cfg.data_dir / "keys" / "master.key")
+    vault = Vault(Path(key_file))
+    scanner = Scanner(cfg, engine, router=lambda run, local: router_sync.sync(engine, vault, run, local))
     setup = SetupCode(cfg.data_dir)
     log.info("Scavenger is starting. Open http://<this machine>:%d in your browser.", cfg.port)
     if not Accounts(engine.sessions).has_users():
@@ -33,8 +36,7 @@ def main() -> None:
     else:
         setup.consume()
 
-    key_file = os.environ.get("SCAVENGER_MASTER_KEY_FILE") or str(cfg.data_dir / "keys" / "master.key")
-    app = create_app(scanner, setup, vault=Vault(Path(key_file)))
+    app = create_app(scanner, setup, vault=vault)
 
     @asynccontextmanager
     async def lifespan(_app):  # noqa: ANN001, ANN202

@@ -14,7 +14,8 @@ from .presence import presence
 from .store import Fact, IdentifierRow, Relationship
 
 LOCAL_SUFFIXES = (".localdomain", ".local", ".lan", ".home", ".home.arpa", ".internal")
-NAME_PREFERENCE = ("name/dns", "name/mdns")  # DNS names are usually chosen by people; mDNS ones often aren't
+# DNS and DHCP names are usually chosen by people; mDNS ones often aren't.
+NAME_PREFERENCE = ("name/dns", "name/dhcp", "name/mdns")
 
 
 _MACHINE_MADE = re.compile(r"^[0-9a-f]{12,}(-[a-z0-9]+)?$|^[0-9a-f]{8}-[0-9a-f]{4}-", re.IGNORECASE)
@@ -64,6 +65,8 @@ def build_graph(s: Session, at: datetime | None = None) -> dict:
             "product": (found := product(s, ent.id)) and found[0],
             "web_url": (links := web_links(s, ent.id)) and links[0]["url"] or None,
             "gateway": "gateway" in signature(s, ent.id)["roles"],
+            "networks": sorted({f.scope for f in s.scalars(select(Fact).where(
+                Fact.entity_id == ent.id, Fact.kind == "host_seen", Fact.open.is_(True))).all()}),
         })
     live = {n["id"] for n in nodes}
     edges = [

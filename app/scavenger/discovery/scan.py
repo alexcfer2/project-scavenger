@@ -30,6 +30,7 @@ class ScanStatus:
     devices_found: int = 0
     notes: list[str] = field(default_factory=list)
     segments: list[str] = field(default_factory=list)
+    router_networks: list[str] = field(default_factory=list)
 
 
 class Scanner:
@@ -41,10 +42,12 @@ class Scanner:
                  tcp: Callable[..., Awaitable[list[collectors.OpenPort]]] = collectors.tcp_connect,
                  mdns: Callable[[float], Awaitable[list[collectors.MdnsService]]] = collectors.mdns_browse,
                  rdns: Callable[..., Awaitable[dict[str, str]]] = collectors.reverse_dns,
-                 web: Callable[..., Awaitable[list[collectors.WebPage]]] = collectors.web_pages):
+                 web: Callable[..., Awaitable[list[collectors.WebPage]]] = collectors.web_pages,
+                 router: Callable[[str, dict[str, str]], object] | None = None):
         self.config, self.engine = config, engine
         self._segments, self._arp, self._tcp, self._mdns, self._rdns = segments, arp, tcp, mdns, rdns
         self._web = web
+        self._router = router  # router_sync.sync bound to its engine and vault, when a router is connected
         self.status = ScanStatus()
         self._lock = asyncio.Lock()
         self._wake = asyncio.Event()
@@ -73,6 +76,14 @@ class Scanner:
                 total += await self._scan_segment(run, seg)
             mdns = await mdns_task
             self._ingest_mdns(run, segments, mdns)
+            if self._router is not None:
+                local = {str(seg.network): seg.scope_id for seg in segments}
+                result = await self._safe(asyncio.to_thread(self._router, run, local), None)
+                if result is not None:
+                    st.router_networks = [n.name for n in result.networks]
+                    for scope_id, ips in result.targets.items():
+                        total += len(ips)
+                        await self._check_ports(run, Scope(kind="segment", id=scope_id), ips, f"network {scope_id}")
             st.devices_found = total
             return run
         finally:
@@ -97,7 +108,9 @@ class Scanner:
 
         ips = [ip for ip, _ in hosts]
         names = await self._safe(self._rdns(ips), {})
-        obs = []
+        # Scavenger's own address never answers its own ARP sweep; record it so the map shows "this is Scavenger".
+        me = [Identifier(type=IdType.IPV4, value=seg.address, scope=scope.id)]
+        obs = [self._obs("routes", run, scope, me, Kind.ROUTE, {"key": "role", "role": "self"})]
         for ip, mac in hosts:
             subject = [Identifier(type=IdType.MAC, value=mac), Identifier(type=IdType.IPV4, value=ip, scope=scope.id)]
             if ip in names:
@@ -110,12 +123,17 @@ class Scanner:
                                      {"key": "role", "role": "gateway"}))
         self.engine.ingest(obs)
 
+        await self._check_ports(run, scope, ips, str(seg.network))
+        return len(hosts)
+
+    async def _check_ports(self, run: str, scope: Scope, ips: list[str], label: str) -> None:
+        cfg = self.config
         t = datetime.now(UTC)
         try:
             open_ports = await self._tcp(ips, cfg.tcp_ports)
             status = "ok"
         except Exception as e:  # noqa: BLE001
-            log.warning("TCP check on %s failed: %s", seg.network, e)
+            log.warning("TCP check on %s failed: %s", label, e)
             open_ports, status = [], "failed"
         self.engine.record_coverage(run, scope.id, "tcp-connect", status, ["ports"], t)
         self.engine.ingest(
@@ -128,7 +146,6 @@ class Scanner:
             self._obs("http", run, scope, [Identifier(type=IdType.IPV4, value=pg.ip, scope=scope.id)], Kind.HTTP_INFO,
                       {"key": f"http/{pg.port}", "port": pg.port, "url": pg.url, "status": pg.status,
                        "title": pg.title, "server": pg.server, "redirect": pg.redirect}) for pg in pages)
-        return len(hosts)
 
     def _ingest_mdns(self, run: str, segments: list[Segment], services: list[collectors.MdnsService]) -> None:
         obs = []

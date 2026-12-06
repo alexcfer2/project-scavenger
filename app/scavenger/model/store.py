@@ -186,6 +186,7 @@ class Integration(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=now)
     checked_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     error: Mapped[str | None] = mapped_column(String(512))
+    state: Mapped[dict[str, Any] | None] = mapped_column(default=dict)  # what it last reported: networks, WAN
 
 
 def open_store(url: str = "sqlite://") -> sessionmaker[Session]:
@@ -207,4 +208,21 @@ def open_store(url: str = "sqlite://") -> sessionmaker[Session]:
             cur.close()
 
     Base.metadata.create_all(engine)
+    _add_missing_columns(engine)
     return sessionmaker(engine, expire_on_commit=False)
+
+
+def _add_missing_columns(engine) -> None:  # noqa: ANN001
+    """Minimal forward migration until Alembic arrives: add new nullable columns to existing tables."""
+    from sqlalchemy import inspect, text
+
+    insp = inspect(engine)
+    with engine.begin() as conn:
+        for table in Base.metadata.sorted_tables:
+            if not insp.has_table(table.name):
+                continue
+            existing = {c["name"] for c in insp.get_columns(table.name)}
+            for col in table.columns:
+                if col.name not in existing and col.nullable:
+                    ddl = col.type.compile(dialect=engine.dialect)
+                    conn.execute(text(f'ALTER TABLE "{table.name}" ADD COLUMN "{col.name}" {ddl}'))

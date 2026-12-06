@@ -180,3 +180,80 @@ def test_check_again_uses_the_stored_key(client):
     r = client.post("/api/v1/integrations/opnsense/check")
     assert r.status_code == 200 and r.json()["capabilities"]["arp"]["status"] == "ok"
     assert r.json()["capabilities"]["arp"]["path"] == "/api/diagnostics/interface/get_arp"
+
+
+ROUTER = {
+    "/api/interfaces/overview/interfaces_info": {"rows": [
+        {"identifier": "wan", "description": "WAN", "device": "igc0", "addr4": "100.83.96.207/21", "status": "up"},
+        {"identifier": "lan", "description": "LAN", "device": "igc1", "addr4": "10.20.0.1/24", "status": "up"},
+        {"identifier": "opt2", "description": "IOT", "device": "vlan030", "addr4": "10.30.0.1/24", "vlan_tag": "30"},
+        {"identifier": "", "description": "Loopback", "device": "lo0", "addr4": "127.0.0.1/8"}]},
+    "/api/routes/gateway/status": {"items": [{"name": "WAN_GW", "address": "100.83.96.1", "delay": "4.2 ms",
+                                              "status_translated": "Online"}]},
+    "/api/dnsmasq/leases/search": {"rows": [{"hwaddr": "24:0a:c4:00:00:05", "hostname": "plug-kitchen"}]},
+    "/api/diagnostics/interface/get_arp": [
+        {"mac": "0c:11:22:00:00:10", "ip": "10.20.0.10", "intf": "igc1", "manufacturer": "Example"},  # also swept
+        {"mac": "0c:11:22:00:0f:01", "ip": "10.30.0.1", "intf": "vlan030", "permanent": True},  # the router itself
+        {"mac": "24:0a:c4:00:00:05", "ip": "10.30.0.5", "intf": "vlan030", "manufacturer": "Espressif Inc."},
+        {"mac": "c0:56:e3:00:00:06", "ip": "10.30.0.6", "intf": "vlan030", "manufacturer": "Hangzhou Hikvision"},
+        {"mac": "c0:56:e3:00:00:07", "ip": "10.30.0.7", "intf": "vlan030", "expired": True},
+        {"mac": "aa:bb:cc:00:00:01", "ip": "100.83.96.1", "intf": "igc0"}],  # WAN side: not a home device
+}
+
+
+def fake_router(request: httpx.Request) -> httpx.Response:
+    if request.headers.get("authorization") != "Basic " + base64.b64encode(f"{KEY}:{SECRET}".encode()).decode():
+        return httpx.Response(401)
+    body = ROUTER.get(request.url.path)
+    return httpx.Response(200, json=body) if body is not None else httpx.Response(404)
+
+
+def test_router_sync_adds_vlans_devices_and_the_internet_link(tmp_path):
+    from scavenger.discovery.scan import Scanner
+    from scavenger.integrations import router_sync
+    from scavenger.model.graph import build_graph
+    from scavenger.model.insights import insights, summarise
+    from scavenger.model.store import Coverage
+    from tests.test_discovery import SEG
+
+    net = FakeNet()
+    sc = make_scanner(net)
+    vault = Vault(tmp_path / "master.key")
+    transport = httpx.MockTransport(fake_router)
+    client = opnsense.Client("http://router.test", KEY, SECRET, transport=transport)
+    caps = client.check().capabilities
+    with sc.engine.sessions.begin() as s:
+        s.add(Integration(kind="opnsense", url="http://router.test", capabilities=caps,
+                          secret=vault.encrypt({"key": KEY, "secret": SECRET}, "opnsense")))
+    checked = []
+
+    async def tcp(ips, ports):  # noqa: ANN001, ANN202
+        checked.extend(ips)
+        return await net.tcp(ips, ports)
+
+    scanner = Scanner(sc.config, sc.engine, segments=lambda: [SEG], arp=net.arp, tcp=tcp, mdns=net.mdns,
+                      rdns=net.rdns, web=net.web,
+                      router=lambda run, local: router_sync.sync(sc.engine, vault, run, local, transport))
+    asyncio.run(scanner.run_once())
+    assert scanner.status.router_networks == ["LAN", "IOT"]
+    assert "10.30.0.5" in checked and "10.30.0.7" not in checked  # other networks get a port check too
+    with sc.engine.sessions.begin() as s:
+        g = build_graph(s)
+        by_name = {n["name"]: n for n in g["nodes"]}
+        assert len([n for n in g["nodes"] if n["name"] == "pve1"]) == 1  # same MAC: one device, not two
+        assert not [n for n in g["nodes"] if n["name"] == "10.30.0.1"]  # the router's own address: not a device
+        assert by_name["plug-kitchen"]["category"] == "iot_other"  # DHCP name + Espressif maker
+        cam = next(n for n in g["nodes"] if "router:vlan030:10.30.0.0/24" in n["networks"]
+                   and n["name"] != "plug-kitchen")
+        assert cam["category"] == "camera" and "maker" in cam["category_reason"]
+        summary = summarise(s, g)
+        names = {d["subnet"]: (d["name"], d["vlan"], d["local"]) for d in summary["network_details"]}
+        assert names == {"10.20.0.0/24": ("LAN", None, True), "10.30.0.0/24": ("IOT", 30, False)}
+        assert summary["wan"] == {"address": "100.83.96.207", "link": "up", "cgnat": True, "private": False,
+                                  "gateway": "100.83.96.1", "online": True, "latency_ms": 4.2}
+        rules = [i["rule"] for i in insights(s, g, limit=10)]
+        assert "cgnat" in rules and "one-network" not in rules
+        assert "new-devices" not in rules  # a newly connected network's devices aren't "new"
+        methods = {(c.scope, c.method) for c in s.scalars(select(Coverage)).all()}
+        assert ("router:vlan030:10.30.0.0/24", "opnsense-arp") in methods
+        assert ("router:vlan030:10.30.0.0/24", "tcp-connect") in methods
