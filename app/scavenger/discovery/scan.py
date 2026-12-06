@@ -112,7 +112,7 @@ class Scanner:
         except Exception as e:  # noqa: BLE001  a failed method is recorded as coverage, never as absence
             log.warning("ARP sweep of %s failed: %s", seg.network, e)
             hosts, status = [], "failed"
-        self.engine.record_coverage(run, scope.id, "arp-sweep", status, ["presence", "mac"], t)
+        self.engine.record_coverage(run, scope.id, "arp-sweep", status, ["presence", "absence", "mac"], t)
         if status != "ok":
             return 0
 

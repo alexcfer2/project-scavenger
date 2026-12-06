@@ -1,5 +1,8 @@
 """Presence from coverage, not silence (docs/MODEL.md §4).
 
+Methods differ in what they can prove: an ARP sweep proves presence AND absence on its segment; a router's ARP
+table or an API listing proves presence only.
+
 present  seen in the latest successful covering run (or missed fewer than ABSENT_AFTER of them)
 absent   not seen in ABSENT_AFTER consecutive successful covering runs
 stale    last seen longer ago than its freshness window, without enough successful runs to say "absent"
@@ -47,7 +50,9 @@ def presence(s: Session, entity_id: str, at: datetime | None = None,
             p = Presence("unknown", fact.last_seen)
         else:
             run_ids, misses = [], 0
-            for c in runs:  # newest first, one entry per run
+            # Only an active sweep can prove a device ISN'T there. A router's ARP table forgets quiet devices
+            # after ~20 minutes, so its silence proves nothing: such devices fade to "stale", never "absent".
+            for c in (c for c in runs if c.method == "arp-sweep" or "absence" in (c.establishes or [])):
                 if c.run_id in run_ids:
                     continue
                 run_ids.append(c.run_id)

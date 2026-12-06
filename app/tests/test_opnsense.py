@@ -279,3 +279,33 @@ def test_router_sync_adds_vlans_devices_and_the_internet_link(tmp_path):
         methods = {(c.scope, c.method) for c in s.scalars(select(Coverage)).all()}
         assert ("router:vlan030:10.30.0.0/24", "opnsense-arp") in methods
         assert ("router:vlan030:10.30.0.0/24", "tcp-connect") in methods
+
+
+def test_a_quiet_device_behind_the_router_is_never_called_gone(tmp_path, monkeypatch):
+    """Routers drop quiet devices from their ARP table after ~20 minutes: silence there proves nothing."""
+    from scavenger.integrations import router_sync
+    from scavenger.model.graph import build_graph
+    from tests.test_discovery import SEG
+    net = FakeNet()
+    sc = make_scanner(net)
+    vault = Vault(tmp_path / "master.key")
+    transport = httpx.MockTransport(fake_router)
+    caps = opnsense.Client("http://router.test", KEY, SECRET, transport=transport).check().capabilities
+    with sc.engine.sessions.begin() as s:
+        s.add(Integration(kind="opnsense", url="http://router.test", capabilities=caps,
+                          secret=vault.encrypt({"key": KEY, "secret": SECRET}, "opnsense")))
+    from scavenger.discovery.scan import Scanner
+    scanner = Scanner(sc.config, sc.engine, segments=lambda: [SEG], arp=net.arp, tcp=net.tcp, mdns=net.mdns,
+                      rdns=net.rdns, web=net.web,
+                      router=lambda run, local: router_sync.sync(sc.engine, vault, run, local, transport))
+    asyncio.run(scanner.run_once())
+    arp_path = "/api/diagnostics/interface/get_arp"
+    monkeypatch.setitem(ROUTER, arp_path, [a for a in ROUTER[arp_path] if a["intf"] != "vlan030"])
+    for _ in range(6):
+        asyncio.run(scanner.run_once())
+    with sc.engine.sessions.begin() as s:
+        plug = next(n for n in build_graph(s)["nodes"] if n["name"] == "plug-kitchen")
+        assert plug["presence"] == "present"  # quiet, not gone
+        later = next(n for n in build_graph(s, dt.datetime.now(dt.UTC) + dt.timedelta(days=2))["nodes"]
+                     if n["name"] == "plug-kitchen")
+        assert later["presence"] == "stale"  # after a day of silence: "not seen lately"
