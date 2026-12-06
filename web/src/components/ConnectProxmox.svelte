@@ -67,11 +67,9 @@
     {#if st.fingerprint}<div class="small faint">Certificate pinned · {st.fingerprint.split(':').slice(0, 8).join(':')}…</div>{/if}
     <p>{st.nodes.join(', ')} · {st.guests} VMs and containers ({st.running} running)</p>
     {#if st.error}<p class="error small">Last check: {st.error}</p>{/if}
-    {#if st.guests === 0 || st.error}
-      <button class="left check" onclick={recheck} disabled={busy}>{busy ? 'Checking…' : 'Check again'}</button>
-      <p class="small faint">No VMs or containers yet? Fix the permissions in Proxmox, then check again.</p>
-      {#if error}<p class="error">{error}</p>{/if}
-    {/if}
+    <button class="left check" onclick={recheck} disabled={busy}>{busy ? 'Checking…' : 'Check again'}</button>
+    <p class="small faint">Changed permissions in Proxmox? Check again. No need to enter the token again.</p>
+    {#if error}<p class="error">{error}</p>{/if}
     <button class="danger ghost left" onclick={disconnect}>Disconnect and forget the token</button>
   {:else}
     <details>

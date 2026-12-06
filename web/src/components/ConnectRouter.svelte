@@ -104,10 +104,8 @@
         </li>
       {/each}
     </ul>
-    {#if Object.values(st.capabilities).some((c) => c.status !== 'ok')}
-      <button class="left check" onclick={recheck} disabled={busy}>{busy ? 'Checking…' : 'Check again'}</button>
-      <p class="small faint">After adding privileges in OPNsense, check again. No need to upload the key again.</p>
-    {/if}
+    <button class="left check" onclick={recheck} disabled={busy}>{busy ? 'Checking…' : 'Check again'}</button>
+    <p class="small faint">Changed privileges in OPNsense? Check again. No need to upload the key again.</p>
     {#if error}<p class="error">{error}</p>{/if}
     <button class="danger ghost left" onclick={disconnect}>Disconnect and forget the key</button>
   {:else}
