@@ -132,7 +132,7 @@ After MVP: router/SNMP/Docker/HA integrations, notifications, community features
 | D5 | MVP outputs | Web page with auto-created topology, then target-topology design and gap identification |
 | D6 | Audience | Open-source product |
 | D7 | Name | Scavenger, for now |
-| D8 | Licence | AGPL-3.0 + DCO sign-off (approved 2026-12-06). Collector SDK licence revisited when the SDK is published |
+| D8 | Licence | AGPL-3.0 (app), Apache-2.0 (schema). Contributions under a CLA (2026-12-06, replaces DCO) so contributions may also be used in the owner's other services |
 | D9 | Stack | Approved 2026-12-06 after ChatGPT + Gemini reviews: [STACK-DECISION.md](STACK-DECISION.md), incl. lean Phase 0 |
 | D10 | Where it runs (dev) | Dedicated Proxmox LXC with Docker, created by the founder 2026-12-06 |
 | D11 | Look and frontend | Razão look and feel (2026-12-06): [DESIGN-LANGUAGE.md](DESIGN-LANGUAGE.md). Frontend **Svelte + Svelte Flow** + ELK.js (2026-12-06), replacing React + React Flow, to share components with Razão |

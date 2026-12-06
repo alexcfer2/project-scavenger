@@ -13,4 +13,5 @@ learn how other homelabs do it ([docs/COMMUNITY.md](docs/COMMUNITY.md), opt-in).
   and why: [docs/ACCESS.md](docs/ACCESS.md). Prior art: [docs/LANDSCAPE.md](docs/LANDSCAPE.md).
 - **Repo:** https://github.com/alexcfer2/project-scavenger (public).
 - **Runs as:** one Docker container (e.g. in a Proxmox LXC); see [deploy/](deploy/). Not runnable yet.
-- **Licence:** [AGPL-3.0](LICENSE); the [`schema/`](schema/) folder is Apache-2.0. Contributions with DCO sign-off: [CONTRIBUTING.md](CONTRIBUTING.md).
+- **Licence:** [AGPL-3.0](LICENSE); the [`schema/`](schema/) folder is Apache-2.0. Contributions under a [CLA](CLA.md): see [CONTRIBUTING.md](CONTRIBUTING.md).
+- **Copyright:** © 2026 brazuca.work.

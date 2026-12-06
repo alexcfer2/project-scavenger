@@ -3,18 +3,16 @@
 Thanks for your interest. Scavenger is at the design stage; see [docs/CONCEPT.md](docs/CONCEPT.md) and
 [docs/STACK-DECISION.md](docs/STACK-DECISION.md) before proposing code.
 
-## Licence and sign-off
+## Licence and Contributor License Agreement
 
-Scavenger is licensed under the [GNU AGPL-3.0](LICENSE). Contributions are accepted under the same licence.
+Scavenger is licensed under the [GNU AGPL-3.0](LICENSE); the [`schema/`](schema/) folder is Apache-2.0.
 
-Every commit must carry a **Developer Certificate of Origin** sign-off ([developercertificate.org](https://developercertificate.org)),
-certifying that you wrote the change or have the right to submit it:
+Before your first pull request can be merged, you need to accept the
+**[Contributor License Agreement](CLA.md)**. A bot asks you on your first pull request; you reply with one
+comment. You keep the copyright to your work. The CLA lets the project owner use contributions under the
+project's open-source licences and also under other terms, for example in related services of the project.
 
-```
-git commit -s -m "Your message"
-```
-
-This adds `Signed-off-by: Your Name <you@example.com>` to the commit.
+Contributions are accepted through pull requests on GitHub.
 
 ## Ground rules
 
