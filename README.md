@@ -6,6 +6,9 @@ document their own network, for safer homelabs.
 Scavenger finds what's on your network, draws the actual topology, lets you design the target topology, and
 shows the gaps, including what it can't verify. Open source, self-hosted, read-only.
 
+Three pillars: **Discover** what's there · **Design** the network you want and see the gaps · **Community**:
+learn how other homelabs do it ([docs/COMMUNITY.md](docs/COMMUNITY.md), opt-in).
+
 - **Status:** concept v0.2 (2026-12-06). Design: [docs/CONCEPT.md](docs/CONCEPT.md). What needs credentials
   and why: [docs/ACCESS.md](docs/ACCESS.md). Prior art: [docs/LANDSCAPE.md](docs/LANDSCAPE.md).
 - **Repo:** https://github.com/alexcfer2/project-scavenger (public).

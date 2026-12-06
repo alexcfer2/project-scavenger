@@ -61,8 +61,6 @@ Type: body 14px/1.45; h1 28px/700; section labels 13px uppercase `--text-2`; car
 
 Never colour alone: every state also has an icon and a word.
 
-## Open
+## Frontend
 
-- **Frontend framework.** Razão is built with **Svelte**; Scavenger's approved stack (D9) says React + React
-  Flow. Sharing components across the product family favours Svelte + **Svelte Flow** (same xyflow team and
-  feature set as React Flow). See CONCEPT D11.
+Svelte + Svelte Flow (D11, 2026-12-06), same as Razão, so components can be shared across the product family.
