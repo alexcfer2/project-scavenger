@@ -231,9 +231,17 @@ def test_router_sync_adds_vlans_devices_and_the_internet_link(tmp_path):
         checked.extend(ips)
         return await net.tcp(ips, ports)
 
-    scanner = Scanner(sc.config, sc.engine, segments=lambda: [SEG], arp=net.arp, tcp=tcp, mdns=net.mdns,
+    from dataclasses import replace
+    scanner = Scanner(replace(sc.config, probe_routed=True), sc.engine, segments=lambda: [SEG], arp=net.arp, tcp=tcp,
+                      mdns=net.mdns,
                       rdns=net.rdns, web=net.web,
                       router=lambda run, local: router_sync.sync(sc.engine, vault, run, local, transport))
+    default = Scanner(sc.config, sc.engine, segments=lambda: [SEG], arp=net.arp, tcp=tcp, mdns=net.mdns,
+                      rdns=net.rdns, web=net.web,
+                      router=lambda run, local: router_sync.sync(sc.engine, vault, run, local, transport))
+    asyncio.run(default.run_once())
+    assert not [ip for ip in checked if ip.startswith("10.30.")]  # by default: no probing across the router
+    checked.clear()
     asyncio.run(scanner.run_once())
     assert scanner.status.router_networks == ["LAN", "IOT"]
     assert "10.30.0.5" in checked and "10.30.0.7" not in checked  # other networks get a port check too

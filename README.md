@@ -25,6 +25,9 @@ docker logs scavenger 2>&1 | grep "Setup code"        # asked for once, to creat
 
 Then open `http://<this machine>:8088`.
 
+Running an IDS such as CrowdSec on your router? Read [docs/NETWORK-SAFETY.md](docs/NETWORK-SAFETY.md) first:
+what Scavenger sends, its gentle defaults, and the allowlist to add.
+
 ## Development
 
 Everything runs in Docker (no local Python needed):

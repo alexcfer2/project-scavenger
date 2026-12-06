@@ -35,6 +35,8 @@ services:
       SCAVENGER_INTERVAL_MINUTES: ${SCAVENGER_INTERVAL_MINUTES:-60}
       # SCAVENGER_SUBNETS: "192.168.1.0/24"    # default: the networks this machine is on
       # SCAVENGER_RATE_PPS: "200"              # ARP packets per second (gentle)
+      # SCAVENGER_PROBE_ROUTED: "1"            # also port-check networks behind the router (IDS will see it)
+      # See docs/NETWORK-SAFETY.md before changing what Scavenger sends.
     mem_limit: 512m
     logging:
       driver: json-file

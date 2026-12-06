@@ -130,3 +130,29 @@ def test_web_pages_name_the_product_and_give_a_link():
         assert router["product"] == "OPNsense" and router["category"] == "router"
         assert router["web_url"] == "https://10.20.0.1:443/"  # the HTTPS page, not the redirect
         assert "admin-without-https" not in [i["rule"] for i in insights(s, g)]  # port 80 only redirects
+
+
+def test_ports_are_checked_at_most_once_a_day_per_host():
+    net = FakeNet()
+    seen = []
+
+    async def tcp(ips, ports):  # noqa: ANN001, ANN202
+        seen.append(sorted(ips))
+        return await net.tcp(ips, ports)
+
+    sc = Scanner(Config(mdns_seconds=1), Engine(open_store()), segments=lambda: [SEG], arp=net.arp, tcp=tcp,
+                 mdns=net.mdns, rdns=net.rdns, web=net.web)
+    asyncio.run(sc.run_once())
+    asyncio.run(sc.run_once())  # an hour later: presence only
+    assert len(seen) == 1
+    with sc.engine.sessions.begin() as s:  # the open ports found the first time are still known
+        assert next(n for n in build_graph(s)["nodes"] if n["name"] == "pve1")["category"] == "hypervisor"
+
+
+def test_port_checks_are_spread_out_per_host():
+    import time
+
+    from scavenger.discovery.collectors import tcp_connect
+    t0 = time.monotonic()
+    asyncio.run(tcp_connect(["127.0.0.1"], [1, 2, 3], timeout=0.2, gap=0.3))
+    assert time.monotonic() - t0 >= 0.3 * 0.7 * 2  # three ports on one host: at least two pauses

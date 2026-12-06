@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import ipaddress
 import logging
 import random
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from ..config import Config
 from ..model.engine import Engine
@@ -46,7 +47,10 @@ class Scanner:
                  router: Callable[[str, dict[str, str]], object] | None = None,
                  hypervisor: Callable[[str], object] | None = None):
         self.config, self.engine = config, engine
+        if tcp is collectors.tcp_connect:  # the real one: paced, per NETWORK-SAFETY.md
+            tcp = functools.partial(collectors.tcp_connect, gap=config.port_gap_seconds)
         self._segments, self._arp, self._tcp, self._mdns, self._rdns = segments, arp, tcp, mdns, rdns
+        self._ports_checked: dict[str, datetime] = {}  # host -> when its ports were last checked
         self._web = web
         self._router = router  # router_sync.sync bound to its engine and vault, when a router is connected
         self._hypervisor = hypervisor  # hypervisor_sync.sync, likewise
@@ -85,7 +89,9 @@ class Scanner:
                     st.router_networks = [n.name for n in result.networks]
                     for scope_id, ips in result.targets.items():
                         total += len(ips)
-                        await self._check_ports(run, Scope(kind="segment", id=scope_id), ips, f"network {scope_id}")
+                        if self.config.probe_routed:  # opt-in: this traffic crosses the router's firewall/IDS
+                            await self._check_ports(run, Scope(kind="segment", id=scope_id), ips,
+                                                    f"network {scope_id}")
             if self._hypervisor is not None:
                 await self._safe(asyncio.to_thread(self._hypervisor, run), None)
             st.devices_found = total
@@ -133,6 +139,12 @@ class Scanner:
     async def _check_ports(self, run: str, scope: Scope, ips: list[str], label: str) -> None:
         cfg = self.config
         t = datetime.now(UTC)
+        fresh = timedelta(hours=cfg.port_check_hours)
+        ips = [ip for ip in ips if t - self._ports_checked.get(ip, datetime.min.replace(tzinfo=UTC)) > fresh]
+        if not ips:
+            return  # every host here was checked recently; their open ports are already known
+        for ip in ips:
+            self._ports_checked[ip] = t
         try:
             open_ports = await self._tcp(ips, cfg.tcp_ports)
             status = "ok"
@@ -182,9 +194,28 @@ class Scanner:
     def trigger(self) -> None:
         self._wake.set()
 
+    def _seconds_since_last_scan(self) -> float | None:
+        from sqlalchemy import select
+
+        from ..model.store import Run
+        with self.engine.sessions() as s:
+            last = s.scalars(select(Run.finished_at).where(Run.finished_at.is_not(None))
+                             .order_by(Run.finished_at.desc())).first()
+        return (datetime.now(UTC) - last).total_seconds() if last else None
+
     async def schedule(self) -> None:
         interval = self.config.interval_minutes * 60
-        if self.config.scan_on_start:
+        since = self._seconds_since_last_scan()
+        if self.config.scan_on_start and (since is None or since >= interval):
+            await self.run_once()  # restarts and upgrades don't cause an extra scan
+        elif since is not None:
+            first = max(60.0, interval - since)
+            self.status.next_run = datetime.fromtimestamp(datetime.now(UTC).timestamp() + first, UTC)
+            try:
+                await asyncio.wait_for(self._wake.wait(), first)
+            except TimeoutError:
+                pass
+            self._wake.clear()
             await self.run_once()
         while True:
             delay = interval * random.uniform(0.95, 1.05)  # jitter, so scans don't line up with other jobs

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import ipaddress
+import random
 import re
 import socket
 from collections.abc import Iterable
@@ -54,30 +55,32 @@ class OpenPort:
     port: int
 
 
-async def tcp_connect(targets: Iterable[str], ports: Iterable[int], concurrency: int = 64,
-                      timeout: float = 1.0) -> list[OpenPort]:
+async def tcp_connect(targets: Iterable[str], ports: Iterable[int], concurrency: int = 32,
+                      timeout: float = 1.5, gap: float = 0.0) -> list[OpenPort]:
+    """One TCP connect per (host, port). With `gap`, each host's ports are tried one at a time with a randomised
+    pause in between, so no host (and no firewall in between) ever sees a burst of ports (NETWORK-SAFETY.md)."""
     ports = list(ports)
-    queue: asyncio.Queue = asyncio.Queue(maxsize=concurrency * 2)
+    hosts = list(dict.fromkeys(targets))
+    sem = asyncio.Semaphore(concurrency)
     found: list[OpenPort] = []
 
-    async def worker() -> None:
-        while (item := await queue.get()) is not None:
-            ip, port = item
-            try:
-                _, writer = await asyncio.wait_for(asyncio.open_connection(ip, port), timeout)
-                writer.close()
-                found.append(OpenPort(ip, port))
-            except (OSError, TimeoutError):
-                pass
-        queue.task_done()
+    async def one_host(ip: str) -> None:
+        async with sem:
+            order = ports[:]
+            random.shuffle(order)
+            for i, port in enumerate(order):
+                if i and gap:
+                    await asyncio.sleep(gap * random.uniform(0.7, 1.3))
+                try:
+                    _, writer = await asyncio.wait_for(asyncio.open_connection(ip, port), timeout)
+                    writer.close()
+                    found.append(OpenPort(ip, port))
+                except (OSError, TimeoutError):
+                    pass
 
-    workers = [asyncio.create_task(worker()) for _ in range(concurrency)]
-    for ip in targets:
-        for port in ports:
-            await queue.put((ip, port))
-    for _ in workers:
-        await queue.put(None)
-    await asyncio.gather(*workers)
+    if gap:
+        await asyncio.sleep(random.uniform(0, gap))  # don't start every host at the same moment
+    await asyncio.gather(*(one_host(ip) for ip in hosts))
     return sorted(found, key=lambda o: (ipaddress.ip_address(o.ip), o.port))
 
 
@@ -176,7 +179,7 @@ async def _fetch(client, url: str, max_bytes: int = 65536):  # noqa: ANN001, ANN
         return r, body
 
 
-async def web_pages(targets: Iterable[tuple[str, int]], concurrency: int = 8, timeout: float = 3.0,
+async def web_pages(targets: Iterable[tuple[str, int]], concurrency: int = 4, timeout: float = 3.0,
                     limit: int = 256) -> list[WebPage]:
     """Read only the home page of each web port: status, <title>, Server header and any redirect.
 

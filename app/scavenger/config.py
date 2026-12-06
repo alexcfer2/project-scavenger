@@ -6,8 +6,9 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-DEFAULT_PORTS = (21, 22, 23, 53, 80, 443, 445, 554, 1883, 2283, 3000, 5000, 5001, 8000, 8006, 8080, 8081, 8123,
-                 8443, 8888, 9000, 9090, 9443, 32400)
+# Network-safety defaults (docs/NETWORK-SAFETY.md): a short list of common service ports, each host checked at
+# most once a day, one port at a time with a pause in between, and never across routers unless asked to.
+DEFAULT_PORTS = (22, 53, 80, 443, 445, 554, 1883, 5000, 5001, 8006, 8080, 8123, 8443, 9000)
 
 
 def _int(name: str, default: int, lo: int, hi: int) -> int:
@@ -29,6 +30,9 @@ class Config:
     subnets: tuple[str, ...] = ()  # empty = automatic (own networks)
     helper: str = "/usr/local/libexec/scavenger/arpsweep"
     scan_on_start: bool = True
+    port_check_hours: int = 24  # how often each host's ports are checked again
+    port_gap_seconds: float = 8.0  # pause between two ports on the same host
+    probe_routed: bool = False  # port-check networks behind the router (firewall/IDS sees it): opt-in
     extra: dict = field(default_factory=dict)
 
     @property
@@ -50,4 +54,7 @@ def from_env() -> Config:
         subnets=subnets,
         helper=os.environ.get("SCAVENGER_ARP_HELPER", "/usr/local/libexec/scavenger/arpsweep"),
         scan_on_start=os.environ.get("SCAVENGER_SCAN_ON_START", "1") != "0",
+        port_check_hours=_int("SCAVENGER_PORT_CHECK_HOURS", 24, 1, 24 * 30),
+        port_gap_seconds=float(_int("SCAVENGER_PORT_GAP_SECONDS", 8, 1, 120)),
+        probe_routed=os.environ.get("SCAVENGER_PROBE_ROUTED", "0") == "1",
     )

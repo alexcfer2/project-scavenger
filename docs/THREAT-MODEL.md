@@ -91,6 +91,8 @@ covered where they touch the app.
 - **Public (internet) address ranges are refused by default**; only private ranges (RFC 1918, CGNAT, ULA,
   link-local) are scannable unless an advanced setting is switched on with a clear warning.
 - Rate limits per scope (default gentle), exclusion lists, no overlapping scans, bounded queues.
+- **Don't trip the user's own IDS** (found in testing: a CrowdSec ban): port checks at most daily per device,
+  one port at a time with pauses, none across the router by default, no scan on restart. See NETWORK-SAFETY.md.
 - No vulnerability probing, credential guessing or exploit checks: insights use only what discovery already
   observes (MODEL.md §10.3).
 
