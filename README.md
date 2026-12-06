@@ -20,7 +20,7 @@ learn how other homelabs do it ([docs/COMMUNITY.md](docs/COMMUNITY.md), opt-in).
 
 ```sh
 docker compose up -d                                   # scans the network it's on, then every hour
-docker compose logs scavenger | grep "Setup code"     # asked for once, to create your account
+docker logs scavenger 2>&1 | grep "Setup code"        # asked for once, to create your account
 ```
 
 Then open `http://<this machine>:8088`.

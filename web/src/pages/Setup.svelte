@@ -9,7 +9,7 @@
   let password = $state('');
   let error = $state('');
   let busy = $state(false);
-  const command = 'docker compose logs scavenger | grep "Setup code"';
+  const command = 'docker logs scavenger 2>&1 | grep "Setup code"';
 
   function next(e) {
     e.preventDefault();

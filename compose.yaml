@@ -1,7 +1,7 @@
 # Scavenger — Docker Compose.
 #
 #   docker compose up -d                      # start Scavenger; it scans your network by itself
-#   docker compose logs scavenger | grep "Setup code"
+#   docker logs scavenger 2>&1 | grep "Setup code"   # works from any folder
 #   open http://<this-machine>:8088
 #
 # Development:
