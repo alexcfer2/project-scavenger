@@ -87,11 +87,13 @@ link out to existing communities (r/homelab, forums) instead of replacing them.
 3. **Hub v2 (opt-in contributions):** lab profiles and signatures → statistics (H2) with k-anonymity.
 4. **Hub v3 (community notes):** accounts, notes on device and pattern pages, moderation.
 
-## 7. Decisions needed (founder)
+## 7. Decisions
 
-- **C1** Agree with three pillars (Discover, Design, Community) and the "common vs recommended" split?
-- **C2** Hosting for the hub: Cloudflare (proposed) or something else?
-- **C3** Name: "Scavenger Community" / "Scavenger Hub" / other?
-- **C4** Accounts for notes: own accounts, or sign-in with GitHub (simplest for a homelab audience)?
-- **C5** Who moderates at launch?
-- **C6** Legal: privacy policy and entity before hub v2 (any data received). OK to plan it that way?
+| # | Decision | Answer (2026-12-06) |
+|---|---|---|
+| C1 | Three pillars; common ≠ recommended | Agreed |
+| C2 | Hub hosting | Cloudflare proposed: Workers (API) + D1 (database) + R2 (files). Founder asked whether it suits a server talking to clients: yes (see chat); awaiting OK |
+| C3 | Name | **Reopened**: rethink the product name now it is a community product (founder suggested "Homelabbers") |
+| C4 | Identity | Own user accounts; each homelab gets an ID on the server. Security design delegated to Claude (to write: HUB-SECURITY.md) |
+| C5 | Moderation | Clarified in chat; awaiting answer |
+| C6 | Legal first | Yes: privacy policy and legal entity before hub v2 receives any data |
