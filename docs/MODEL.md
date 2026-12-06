@@ -66,6 +66,9 @@ decision is recorded (who/what, when, why) and reversible. Automatic merges on w
 
 **Devices are not interfaces.** A MAC belongs to an *interface*; a device has one or more interfaces. This keeps a
 server with three NICs as one node, and stops unrelated virtual interfaces merging into one "device".
+*M1 implementation note:* interfaces are stored as identifiers and facts on the device; they become separate
+entities when physical links (LLDP/switch tables) arrive, which is when port-to-port edges need them. An
+authoritative source (e.g. Proxmox listing a node's NICs) merges the per-MAC devices into one.
 
 ## 3. The graph: the actual network
 

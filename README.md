@@ -15,3 +15,14 @@ learn how other homelabs do it ([docs/COMMUNITY.md](docs/COMMUNITY.md), opt-in).
 - **Runs as:** one Docker container (e.g. in a Proxmox LXC); see [deploy/](deploy/). Not runnable yet.
 - **Licence:** [AGPL-3.0](LICENSE); the [`schema/`](schema/) folder is Apache-2.0. Contributions under a [CLA](CLA.md): see [CONTRIBUTING.md](CONTRIBUTING.md).
 - **Copyright:** © 2026 brazuca.work.
+
+## Development
+
+Everything runs in Docker (no local Python needed):
+
+```sh
+docker compose --profile dev run --rm test             # test suite (simulated lab, no network)
+docker compose --profile dev run --rm test ruff check . # lint
+```
+
+Code: [`app/`](app/) (engine in `app/scavenger/model`, simulated lab in `app/scavenger/sim`).

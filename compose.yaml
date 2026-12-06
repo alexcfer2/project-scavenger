@@ -1,0 +1,24 @@
+# Scavenger — Docker Compose.
+#
+# The product is delivered as this file. M1 (now): the `test` service runs the engine's test suite.
+# M2 adds the `scavenger` service (see deploy/docker-compose.yml for the runtime contract until then).
+#
+#   docker compose run --rm test          # run the tests
+#   docker compose run --rm test ruff check .
+
+services:
+  test:
+    profiles: ["dev"]
+    build:
+      context: .
+      dockerfile: app/Dockerfile
+      target: dev
+    image: scavenger-dev:latest
+    network_mode: none          # tests use the simulated lab only; no network access
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: ["/tmp"]
+    environment:
+      PYTHONPYCACHEPREFIX: /tmp/pycache
+    command: ["pytest", "-q", "-p", "no:cacheprovider"]

@@ -1,6 +1,6 @@
 # Scavenger — concept v0.3 (draft, 2026-12-06)
 
-Status: **concept**, decisions D1–D13 recorded (section 9). Core model drafted: [MODEL.md](MODEL.md). Phase 0 complete (P0.1–P0.4). Next: M1.
+Status: **concept**, decisions D1–D13 recorded (section 9). Core model drafted: [MODEL.md](MODEL.md). Phase 0 complete; M1 done (engine + simulated lab, 20 tests). Next: M2 zero-config discovery.
 
 ## 1. What it is
 
@@ -112,7 +112,7 @@ webhook, HA sensor.
 
 ## 8. MVP plan (revised around the first run)
 
-1. **M1 Model + simulated lab:** observations, identity, typed graph, coverage; fixture lab; tests.
+1. **M1 Model + simulated lab:** observations, identity, typed graph, coverage; fixture lab; tests. *Done 2026-12-06 (20 tests).*
 2. **M2 Zero-config discovery:** detect own network; ARP/ping/TCP sweeps, mDNS, rDNS; hourly scheduler;
    Docker image.
 3. **M3 First run:** install → account → automatic first scan → map + insights engine (3–5 insights).
