@@ -30,6 +30,20 @@
     busy = false;
   }
 
+  async function recheck() {
+    busy = true;
+    error = '';
+    try {
+      st = await api('/integrations/proxmox/check', { method: 'POST' });
+      onchange?.();
+      setTimeout(() => onchange?.(), 15000);
+    } catch (err) {
+      error = err.message;
+      await load();
+    }
+    busy = false;
+  }
+
   async function disconnect() {
     await api('/integrations/proxmox', { method: 'DELETE' });
     await load();
@@ -53,6 +67,11 @@
     {#if st.fingerprint}<div class="small faint">Certificate pinned · {st.fingerprint.split(':').slice(0, 8).join(':')}…</div>{/if}
     <p>{st.nodes.join(', ')} · {st.guests} VMs and containers ({st.running} running)</p>
     {#if st.error}<p class="error small">Last check: {st.error}</p>{/if}
+    {#if st.guests === 0 || st.error}
+      <button class="left check" onclick={recheck} disabled={busy}>{busy ? 'Checking…' : 'Check again'}</button>
+      <p class="small faint">No VMs or containers yet? Fix the permissions in Proxmox, then check again.</p>
+      {#if error}<p class="error">{error}</p>{/if}
+    {/if}
     <button class="danger ghost left" onclick={disconnect}>Disconnect and forget the token</button>
   {:else}
     <details>
@@ -95,4 +114,5 @@
   .left { padding-left: 0; }
   button.primary { width: 100%; padding: 10px; }
   .ok { color: var(--positive); font-weight: 600; margin-top: var(--s4); }
+  .check { margin-top: var(--s3); padding-left: 14px; }
 </style>

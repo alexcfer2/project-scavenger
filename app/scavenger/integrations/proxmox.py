@@ -96,6 +96,11 @@ class Client:
         return {"nodes": nodes, "guests": guests, "node_networks": node_nics}
 
     def check(self) -> dict:
+        perms = self.get("/access/permissions")
+        if not perms:  # Proxmox still lists nodes, but nothing inside them
+            raise ProxmoxError(
+                "The token works, but Proxmox gives it no permissions. In Datacenter → Permissions, give the "
+                "PVEAuditor role on / to the user and also to the token (with Privilege Separation, it needs both).")
         inv = self.inventory()
         return {"nodes": len(inv["nodes"]), "guests": len(inv["guests"]),
                 "running": sum(1 for g in inv["guests"] if g.get("status") == "running")}

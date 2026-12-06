@@ -18,6 +18,7 @@ from tests.test_discovery import SEG, FakeNet
 TOKEN, SECRET = "monitor@pve!readonly", "1111-2222-3333"
 
 API = {
+    "/api2/json/access/permissions": {"/": {"VM.Audit": 1, "Sys.Audit": 1}},
     "/api2/json/cluster/resources": [
         {"type": "node", "node": "pve1", "status": "online"},
         {"type": "lxc", "vmid": 105, "name": "immich", "node": "pve1", "status": "running"},
@@ -99,3 +100,11 @@ def test_connect_places_guests_on_their_host(env):
     detail = c.get(f"/api/v1/devices/{hosts[0]['id']}").json()
     assert [(g["name"], g["status"]) for g in detail["guests"]] == [("immich", "running"), ("win11", "stopped")]
     assert "connect-proxmox" not in [s["id"] for s in c.get("/api/v1/home").json()["next_steps"]]
+
+
+def test_a_token_without_permissions_is_explained(env, monkeypatch):
+    c, _ = env
+    monkeypatch.setitem(API, "/api2/json/access/permissions", {})
+    r = c.post("/api/v1/integrations/proxmox", json={"url": "http://pve.test:8006", "token_id": TOKEN,
+                                                     "secret": SECRET})
+    assert r.status_code == 400 and "no permissions" in r.json()["detail"]

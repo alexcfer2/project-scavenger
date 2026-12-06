@@ -289,6 +289,31 @@ def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vaul
         scanner.trigger()  # show the VMs and containers straight away
         return proxmox_status()
 
+    @app.post("/api/v1/integrations/proxmox/check", dependencies=signed_in)
+    def recheck_proxmox() -> dict:
+        """Check again with the stored token (after fixing permissions in Proxmox)."""
+        with sessions.begin() as s:
+            row = s.get(Integration, "proxmox")
+            if row is None or vault is None:
+                raise HTTPException(404, "Proxmox isn't connected.")
+            cred = vault.decrypt(row.secret, "proxmox")
+            try:
+                client = proxmox.Client(row.url, cred["token_id"], cred["secret"], cert_pem=row.cert_pem,
+                                        transport=proxmox_transport)
+                try:
+                    row.capabilities = client.check()
+                finally:
+                    client.close()
+                row.error = None
+            except proxmox.ProxmoxError as e:
+                row.error = str(e)
+            row.checked_at = now()
+        scanner.trigger()
+        status = proxmox_status()
+        if status.get("error"):
+            raise HTTPException(400, status["error"])
+        return status
+
     @app.delete("/api/v1/integrations/proxmox", dependencies=signed_in)
     def disconnect_proxmox() -> dict:
         with sessions.begin() as s:
