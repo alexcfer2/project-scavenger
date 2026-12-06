@@ -3,6 +3,11 @@
 Scavenger reads this file from GitHub when you ask it to check for updates, so keep the format: newest first, one
 `## version - date` heading each, and plain one-line bullets.
 
+## 0.5.1 - 2026-12-07
+
+- Each Cloudflare Tunnel has its own box on the map
+- A tunnel that runs on several machines can show all of them
+
 ## 0.5.0 - 2026-12-07
 
 - Automatic map of your network, with findings in plain language

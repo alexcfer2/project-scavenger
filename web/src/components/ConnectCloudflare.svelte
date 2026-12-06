@@ -32,7 +32,7 @@
   const connect = (e) => { e.preventDefault(); run(() => api('/integrations/cloudflare', { method: 'POST', body: { token, account } })); };
   const recheck = () => run(() => api('/integrations/cloudflare/check', { method: 'POST' }));
   const disconnect = () => run(() => api('/integrations/cloudflare', { method: 'DELETE' }));
-  const machine = (t, id) => run(() => api(`/tunnels/${t}/machine`, { method: 'POST', body: { entity_id: id } }));
+  const machine = (t, slot, id) => run(() => api(`/tunnels/${t}/machine`, { method: 'POST', body: { entity_id: id, slot } }));
   const STATUS = { healthy: 'Up', degraded: 'Up, with problems', down: 'Down', inactive: 'Not running' };
 </script>
 
@@ -55,8 +55,10 @@
     {#each st.tunnels as t (t.id)}
       <div class="tunnel">
         <div class="row"><b class="grow">{t.name}</b><span class="small" class:warn={t.status === 'down' || t.status === 'degraded'}>{STATUS[t.status] ?? t.status}</span></div>
-        <div class="small muted lbl">Which machine runs it?</div>
-        <DevicePicker {nodes} value={t.answered ? t.machine?.id ?? null : undefined} disabled={busy} onpick={(id) => machine(t.id, id)} label={`Machine running ${t.name}`} />
+        <div class="small muted lbl">{t.slots.length > 1 ? `It runs on ${t.slots.length} machines. Which ones?` : 'Which machine runs it?'}</div>
+        {#each t.slots as x, i (i)}
+          <div class="pick"><DevicePicker {nodes} value={x.answered ? x.id : undefined} disabled={busy} onpick={(id) => machine(t.id, i, id)} label={`Machine ${i + 1} running ${t.name}`} /></div>
+        {/each}
         {#if t.networks.length}<p class="small muted">Also lets your Cloudflare users reach {t.networks.join(', ')}.</p>{/if}
       </div>
     {:else}<p class="muted">No tunnels.</p>{/each}
@@ -114,6 +116,7 @@
   ol li { margin-bottom: 6px; }
   code { font-family: var(--mono); font-size: 12px; background: var(--sidebar); padding: 1px 5px; border-radius: 4px; }
   .tunnel { border: 1px solid var(--line); border-radius: var(--r); padding: 10px 12px; margin-bottom: 8px; }
+  .pick + .pick { margin-top: 6px; }
   .lbl { margin: 6px 0 4px; }
   .door { display: flex; flex-direction: column; align-items: flex-start; text-align: left; padding: 6px 0; width: 100%;
           overflow-wrap: anywhere; }

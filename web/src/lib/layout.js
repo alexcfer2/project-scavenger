@@ -90,14 +90,20 @@ export function layout(graph, summary, { highlight = new Set(), selected = null,
   const narrow = maxCols <= 2;
   const outside = (remote?.devices ?? []).map((d) => ({ ...d, remote: true, presence: d.online ? 'present' : 'stale' }));
   const tail = outside.length ? networkBox('net-remote', { name: 'Tailscale' }, outside, Math.min(maxCols, 3), flags, dim) : null;
-  // Public addresses (Cloudflare Tunnels): the other side of Internet.
-  const doors = (open?.doors ?? []).map((d) => ({ id: d.id, name: d.hostname, category: 'internet', door: doorState(d),
-    doorWarn: !working(d) || d.protection === 'open' || d.protection === 'partly', presence: 'present' }));
-  const cloud = doors.length ? networkBox('net-public', { name: 'Cloudflare', only: 'Public addresses' }, doors,
-    Math.min(maxCols, doors.length > 4 ? 3 : 2), flags, dim) : null;
-  const above = [tail, cloud].filter(Boolean);
+  // Public addresses: one box per Cloudflare Tunnel, on the other side of Internet.
+  const clouds = (open?.tunnels ?? []).map((t, i) => {
+    const doors = open.doors.filter((d) => d.tunnel_id === t.id).map((d) => ({ id: d.id, name: d.hostname,
+      category: 'internet', door: doorState(d), presence: 'present',
+      doorWarn: !working(d) || d.protection === 'open' || d.protection === 'partly' }));
+    const id = `net-public-${i}`;
+    return { id, t, doors, ...networkBox(id, { name: `Cloudflare · ${t.name}`, only: 'Public addresses' }, doors,
+      Math.min(maxCols, doors.length > 4 ? 3 : 2), flags, dim) };
+  }).filter((c) => c.doors.length);
+  const above = [tail, ...clouds].filter(Boolean);
+  const base = gateway ? 170 : 70; // boxes beside Internet end here, just above the home networks
   const shift = !above.length ? 0 : narrow ? above.reduce((h, b) => h + b.height + 50, 0)
-    : Math.max(0, Math.max(...above.map((b) => b.height)) - (gateway ? 170 : 70));
+    : Math.max(0, Math.max(...above.map((b) => b.height)) - base);
+  const beside = (b) => shift + base - b.height;
 
   const internetSub = wan ? [wan.online === false ? 'Offline' : wan.online ? 'Online' : null,
     wan.latency_ms != null ? `${wan.latency_ms} ms` : null, wan.address].filter(Boolean).join(' · ') : null;
@@ -131,30 +137,32 @@ export function layout(graph, summary, { highlight = new Set(), selected = null,
   if (tail) {
     nodes.push({ id: 'net-remote', type: 'network', draggable: false, selectable: false, width: tail.width,
       height: tail.height, style: `width:${tail.width}px;height:${tail.height}px`, data: { ...tail.data, remote: true },
-      position: { x: narrow ? total / 2 - tail.width / 2 : cx + W + 80, y: 0 } });
+      position: { x: narrow ? total / 2 - tail.width / 2 : cx + W + 80, y: narrow ? 0 : beside(tail) } });
     children.push(...tail.children);
     // Into the router when that's what lets them in; otherwise just from the internet.
     const intoRouter = !narrow && gateway && remote.via === gateway.id;
     edges.push({ id: 'e-remote', source: 'net-remote', sourceHandle: narrow ? 'bottom' : 'left', class: 'remote',
       target: intoRouter ? gateway.id : 'internet', targetHandle: narrow ? 'top' : 'right' });
   }
-  if (cloud) {
-    nodes.push({ id: 'net-public', type: 'network', draggable: false, selectable: false, width: cloud.width,
-      height: cloud.height, style: `width:${cloud.width}px;height:${cloud.height}px`,
-      data: { ...cloud.data, remote: true, unit: ['address', 'addresses'] },
-      position: narrow ? { x: total / 2 - cloud.width / 2, y: tail ? tail.height + 50 : 0 }
-        : { x: cx - 80 - cloud.width, y: 0 } });
-    children.push(...cloud.children);
-    // Straight to each machine running a tunnel: it passes through the router without opening anything on it.
-    const placed = new Set([...nodes, ...children].map((n) => n.id));
-    const machines = new Set(narrow ? [] : open.tunnels.filter((t) => t.doors && t.machine && placed.has(t.machine.id))
-      .map((t) => t.machine.id));
+  // Each tunnel goes straight to the machines running it: through the router without opening anything on it.
+  const placed = new Set([...nodes, ...children].map((n) => n.id));
+  let left = cx - 80;
+  let down = tail ? tail.height + 50 : 0;
+  for (const c of clouds) {
+    left -= c.width;
+    nodes.push({ id: c.id, type: 'network', draggable: false, selectable: false, width: c.width, height: c.height,
+      style: `width:${c.width}px;height:${c.height}px`, data: { ...c.data, remote: true, unit: ['address', 'addresses'] },
+      position: narrow ? { x: total / 2 - c.width / 2, y: down } : { x: left, y: beside(c) } });
+    children.push(...c.children);
+    left -= BOX_GAP;
+    down += c.height + 50;
+    const machines = narrow ? [] : c.t.machines.filter((m) => placed.has(m.id));
     for (const m of machines) {
-      edges.push({ id: `e-tunnel-${m}`, source: 'net-public', sourceHandle: 'bottom', target: m, targetHandle: 'top',
+      edges.push({ id: `e-${c.id}-${m.id}`, source: c.id, sourceHandle: 'bottom', target: m.id, targetHandle: 'top',
         class: 'remote', zIndex: 5 });
     }
-    if (!machines.size) {
-      edges.push({ id: 'e-public', source: 'net-public', sourceHandle: narrow ? 'bottom' : 'right', target: 'internet',
+    if (!machines.length) {
+      edges.push({ id: `e-${c.id}`, source: c.id, sourceHandle: narrow ? 'bottom' : 'right', target: 'internet',
         targetHandle: narrow ? 'top' : 'left', class: 'remote' });
     }
   }

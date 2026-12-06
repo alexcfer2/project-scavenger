@@ -158,6 +158,38 @@ def test_a_tunnel_that_runs_elsewhere_isnt_pinned_on_a_home_device(env):
     assert env.post(f"/api/v1/tunnels/{T1}/machine", json={"entity_id": "nope"}).status_code == 404
 
 
+def test_a_tunnel_running_on_two_machines(env):
+    tunnel = env.fake.data[f"/accounts/{ACC}/cfd_tunnel"][0]
+    tunnel["connections"] = [{"client_id": x} for x in ("a", "a", "b", "b")]
+    connect(env)
+    pve, router = node(env, "pve1"), node(env, "router")
+
+    def say(slot, e):
+        return env.post(f"/api/v1/tunnels/{T1}/machine", json={"entity_id": e, "slot": slot})
+
+    def seen():
+        t = env.get("/api/v1/home").json()["public"]["tunnels"][0]
+        return [m["name"] for m in t["machines"]], t["answered"], len(t["slots"])
+    assert seen() == ([], False, 2)
+    say(0, pve)
+    assert seen() == (["pve1"], False, 2)
+    say(1, router)
+    assert seen() == (["pve1", "router"], True, 2)
+    assert doors(env)["www.example.com"]["target"] is None  # localhost: could be either, so never guessed
+    assert say(2, pve).status_code == 404
+    tunnel["connections"] = []  # both stopped for a moment: the answers are kept
+    sync(env)
+    assert seen() == (["pve1", "router"], True, 2)
+
+
+def test_an_answer_saved_by_version_0_5_0_still_counts(env):
+    connect(env)
+    with env.sc.engine.sessions.begin() as s:
+        row = s.get(Integration, "cloudflare")
+        row.state = {**row.state, "machines": {T1: node(env, "pve1")}}
+    assert doors(env)["www.example.com"]["target"]["name"] == "pve1"
+
+
 def test_two_devices_with_one_name_are_never_guessed(env):
     env.net.hosts["10.20.0.44"] = "0C:11:22:00:00:44"
     asyncio.run(env.sc.run_once())

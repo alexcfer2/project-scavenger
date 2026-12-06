@@ -104,7 +104,7 @@ def _public_insights(s: Session, graph: dict) -> list[Insight]:
     if down:
         out.append(Insight("tunnel-down", "worth_a_look", f"The tunnel {down[0]['name']} is down",
                            f"{_plural(down[0]['doors'], 'public address', 'public addresses')} can't be reached "
-                           "until it's back.", [t["machine"]["id"] for t in down if t["machine"]]))
+                           "until it's back.", [m["id"] for t in down for m in t["machines"]]))
     broken = [d for d in up if d["target"] and d["target"]["presence"] == "absent"]
     if broken:
         out.append(Insight("public-broken", "worth_a_look", f"{broken[0]['label']} leads to a device that's gone",

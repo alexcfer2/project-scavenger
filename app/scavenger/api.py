@@ -64,6 +64,11 @@ class CloudflareIn(BaseModel):
     account: str = Field(default="", max_length=400)
 
 
+class TunnelMachine(BaseModel):
+    entity_id: str | None = Field(default=None, max_length=36)
+    slot: int = Field(default=0, ge=0, le=20)
+
+
 class VersionPatch(BaseModel):
     auto: bool
 
@@ -686,29 +691,36 @@ def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vaul
                 s.delete(row)
         return {"connected": False}
 
-    def place(kind: str, key: str, known: set[str], entity_id: str | None) -> dict:
-        with sessions.begin() as s:
-            row = s.get(Integration, "cloudflare")
-            if row is None or key not in known:
-                raise HTTPException(404, "Cloudflare doesn't list that.")
-            ent = s.get(Entity, entity_id) if entity_id else None
-            if entity_id and (ent is None or ent.merged_into):
-                raise HTTPException(404, "No such device.")
-            state = row.state or {}
-            row.state = {**state, kind: {**state.get(kind, {}), key: entity_id or ""}}
-        return cloudflare_status()
+    def home_device(s, entity_id: str | None) -> str:  # noqa: ANN001
+        ent = s.get(Entity, entity_id) if entity_id else None
+        if entity_id and (ent is None or ent.merged_into):
+            raise HTTPException(404, "No such device.")
+        return entity_id or ""
 
     @app.post("/api/v1/tunnels/{tunnel_id}/machine", dependencies=signed_in)
-    def tunnel_machine(tunnel_id: str, body: SameDevice) -> dict:
-        """Which home device runs this tunnel (None: it runs somewhere else)."""
-        known = {t["id"] for t in cloudflare_status().get("tunnels", [])}
-        return place("machines", tunnel_id, known, body.entity_id)
+    def tunnel_machine(tunnel_id: str, body: TunnelMachine) -> dict:
+        """Which home device runs this tunnel (None: somewhere else). One slot per machine it runs on."""
+        with sessions.begin() as s:
+            row = s.get(Integration, "cloudflare")
+            state = (row.state or {}) if row else {}
+            tunnel = next((t for t in state.get("tunnels", []) if t["id"] == tunnel_id), None)
+            slots = publics.machine_slots(state, tunnel) if tunnel else []
+            if body.slot >= len(slots):
+                raise HTTPException(404, "Cloudflare doesn't list that.")
+            slots[body.slot] = home_device(s, body.entity_id)
+            row.state = {**state, "machines": {**state.get("machines", {}), tunnel_id: slots}}
+        return cloudflare_status()
 
     @app.post("/api/v1/doors/{door_id}/target", dependencies=signed_in)
     def door_target(door_id: str, body: SameDevice) -> dict:
         """Which home device a public address leads to (None: not one at home)."""
-        known = {d["id"] for d in cloudflare_status().get("doors", [])}
-        return place("leads_to", door_id, known, body.entity_id)
+        with sessions.begin() as s:
+            row = s.get(Integration, "cloudflare")
+            state = (row.state or {}) if row else {}
+            if door_id not in {d["id"] for t in state.get("tunnels", []) for d in t["doors"]}:
+                raise HTTPException(404, "Cloudflare doesn't list that.")
+            row.state = {**state, "leads_to": {**state.get("leads_to", {}), door_id: home_device(s, body.entity_id)}}
+        return cloudflare_status()
 
     @app.delete("/api/v1/integrations/proxmox", dependencies=signed_in)
     def disconnect_proxmox() -> dict:

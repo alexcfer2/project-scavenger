@@ -153,7 +153,7 @@ class Client:
                 out["tunnels"].append({
                     "id": tid, "name": clean_text(str(t.get("name") or "Unnamed tunnel"), 100), "in_file": in_file,
                     "status": clean_text(str(t.get("status") or "unknown"), 20), "doors": doors,
-                    "networks": private.get(tid, [])[:50]})
+                    "copies": copies(t), "networks": private.get(tid, [])[:50]})
         if not readable:
             raise CloudflareError("Cloudflare won't let this token read the tunnels in "
                                   + ("that account. Check the Account ID, and" if account else "your account. Check")
@@ -188,6 +188,13 @@ class Client:
                 if content.endswith(".cfargotunnel.com"):
                     out.setdefault(content.removesuffix(".cfargotunnel.com"), []).append(str(r.get("name", "")))
         return out if read else None
+
+
+def copies(tunnel: dict) -> int:
+    """How many machines run this tunnel right now (it can run on several at once)."""
+    conns = tunnel.get("connections")
+    return min(10, len({c.get("client_id") for c in conns if isinstance(c, dict) and c.get("client_id")})
+               if isinstance(conns, list) else 0)
 
 
 def door(tunnel_id: str, rule: dict, apps: list[dict] | None) -> dict | None:
