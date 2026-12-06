@@ -23,10 +23,10 @@ def seg(net: str, iface: str = "eth0") -> Segment:
 
 
 def test_only_private_home_networks_are_selected():
-    segs = [seg("10.20.0.0/24"), seg("192.168.0.0/22"), seg("203.0.113.0/24", "eth1"), seg("100.64.0.0/24", "eth2"),
+    segs = [seg("10.20.0.0/24"), seg("192.168.100.0/22"), seg("203.0.113.0/24", "eth1"), seg("100.64.0.0/24", "eth2"),
             seg("10.0.0.0/8", "eth3")]
     chosen, notes = select_segments(segs, (), max_hosts=4096)
-    assert [str(s.network) for s in chosen] == ["10.20.0.0/24", "192.168.0.0/22"]
+    assert [str(s.network) for s in chosen] == ["10.20.0.0/24", "192.168.100.0/22"]
     assert any("203.0.113.0/24" in n and "not a private" in n for n in notes)
     assert any("10.0.0.0/8" in n and "SCAVENGER_MAX_HOSTS" in n for n in notes)
     assert not is_scannable(ipaddress.ip_network("8.8.8.0/24"))
