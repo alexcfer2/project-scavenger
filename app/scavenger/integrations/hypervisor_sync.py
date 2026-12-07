@@ -88,6 +88,7 @@ def sync(engine: Engine, vault: Vault, run: str, transport=None) -> dict | None:
     with engine.sessions.begin() as s:
         row = s.get(Integration, "proxmox")
         row.state = {"nodes": [str(n.get("node")) for n in inv["nodes"]], "guests": guests,
+                     "node_nics": {k: proxmox.physical_nics(v) for k, v in inv["node_networks"].items()},
                      "node_info": inv.get("node_info", {}),
                      "synced_at": t.isoformat()}
         row.checked_at, row.error = now(), None

@@ -28,7 +28,7 @@ from .model import remote as remotes
 from .model.classify import CATEGORIES, apply_classification, learn_key, product, vendors_of, web_links
 from .model.engine import live_entities
 from .model.graph import build_graph, display_name
-from .model.insights import insights, network_details, next_steps, router_state, summarise
+from .model.insights import insights, network_details, network_ports, next_steps, router_state, summarise
 from .model.presence import presence
 from .model.store import Coverage, Entity, Fact, IdentifierRow, Integration, Run, User, now
 from .updates import Updates
@@ -320,6 +320,7 @@ def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vaul
                     st["available"] = True
             return {"summary": summary, "insights": insights(s, graph), "next_steps": steps, "graph": graph,
                     "scan": scan_status(), "design": design,
+                    "nics": network_ports(s, graph),
                     "drawn": d and boards.drawn(s, graph, summary["network_details"], d.data or {}),
                     "remote": remotes.view(s, graph, summary["network_details"]),
                     "public": publics.view(s, graph, summary["network_details"]),

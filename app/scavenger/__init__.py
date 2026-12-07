@@ -1,3 +1,3 @@
 """Scavenger: network topology management for homelab hobbyists."""
 
-__version__ = "0.6.2"
+__version__ = "0.6.3"

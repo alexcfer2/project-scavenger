@@ -1,7 +1,14 @@
 <script>
-  import { Handle, Position } from '@xyflow/svelte';
+  import { Handle, Position, useUpdateNodeInternals } from '@xyflow/svelte';
   import { ago, iconPath, label } from '../lib/devices.js';
-  let { data } = $props();
+  let { id, data } = $props();
+  const refresh = useUpdateNodeInternals();
+  const shape = $derived((data.jacks ?? []).map((j) => j.side + j.key).join());
+  let drawn = null;
+  $effect(() => { // ports came or went: lines need to find them again (not at first: that would fit the view to one card)
+    if (drawn !== null && shape !== drawn) refresh(id);
+    drawn = shape;
+  });
   const internet = $derived(data.kind === 'internet');
 </script>
 
@@ -20,9 +27,21 @@
       <div class="kind">{data.maybe.length ? 'Same as one at home?' : data.online ? `${label(data.category)} · online` : data.last_seen ? `Last seen ${ago(data.last_seen)}` : 'Offline'}</div>
     {:else if !internet}<div class="kind">{data.product && data.product.toLowerCase() !== data.name.toLowerCase() ? data.product : label(data.category)}{data.host ? ` · ${data.host.kind ?? 'VM'}${data.nested ? '' : ` on ${data.host.name}`}` : ''}{data.presence === 'stale' ? ' · not seen lately' : ''}</div>{/if}
   </div>
+  <Handle type="source" position={Position.Bottom} isConnectable={false} />
+  {#if data.jacks}
+    {#each ['top', 'bottom'] as side (side)}
+      <div class="jacks {side}">
+        {#each data.jacks.filter((j) => j.side === side) as j (j.key)}
+          <span class="jack" class:used={j.used} class:slow={j.slow} class:wide={j.wide} title={j.title}>{j.label}
+            <Handle type={side === 'top' ? 'target' : 'source'} id={`j-${j.key}`} position={side === 'top' ? Position.Top : Position.Bottom} isConnectable={false} />
+          </span>
+        {/each}
+        {#if side === 'bottom' && data.freeJacks}<span class="jack wide" title={`${data.freeJacks} more ports, empty`}>+{data.freeJacks}</span>{/if}
+      </div>
+    {/each}
+  {/if}
   {#if data.isPublic}<span class="ts public" title="Reachable from the internet">Public</span>{/if}
   {#if data.tailscale}<span class="ts" title="Also on Tailscale">TS</span>{/if}
-  <Handle type="source" position={Position.Bottom} isConnectable={false} />
 </div>
 
 <style>
@@ -41,6 +60,15 @@
   .node:not(.internet):hover { box-shadow: var(--shadow-pop); }
   svg { width: 24px; height: 24px; flex: none; fill: none; stroke: var(--accent); stroke-width: 1.6;
         stroke-linecap: round; stroke-linejoin: round; }
+  .node { position: relative; }
+  .jacks { position: absolute; left: 4px; right: 4px; display: flex; justify-content: center; gap: 3px; }
+  .jacks.top { top: -8px; }
+  .jacks.bottom { bottom: -8px; }
+  .jack { position: relative; min-width: 14px; height: 14px; padding: 0 2px; border-radius: 3px; font-size: 9px; line-height: 12px; text-align: center;
+          background: var(--surface); border: 1px solid var(--text-3); color: var(--text-3); white-space: nowrap; box-sizing: border-box; }
+  .jack.wide { padding: 0 4px; min-width: 0; overflow: hidden; }
+  .jack.used { background: var(--accent); border-color: var(--accent); color: var(--surface); font-weight: 600; }
+  .jack.slow { background: var(--warn); border-color: var(--warn); }
   .text { min-width: 0; flex: 1; }
   .ts { flex: none; font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 999px; background: var(--sidebar);
         color: var(--text-2); }

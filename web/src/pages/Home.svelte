@@ -127,7 +127,7 @@
           {#if home.design?.exists}<button onclick={() => (drawing = true)}>Edit design</button>{/if}
         </div>
         <div class="mapbox card">
-          <NetworkMap graph={home.graph} summary={home.summary} remote={home.remote} open={home.public} drawn={home.drawn} {highlight} {selected}
+          <NetworkMap graph={home.graph} summary={home.summary} remote={home.remote} open={home.public} drawn={home.drawn} nics={home.nics} {highlight} {selected}
                       onselect={(id) => { selected = id; if (id) { focus = null; panel = null; } }} />
         </div>
       </section>

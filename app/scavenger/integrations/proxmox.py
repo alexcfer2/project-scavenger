@@ -116,6 +116,23 @@ class Client:
                 "running": sum(1 for g in inv["guests"] if g.get("status") == "running")}
 
 
+def physical_nics(networks: list[dict]) -> list[dict]:
+    """A node's real network ports, and the address reached through each (its own, or its bridge's or bond's)."""
+    ifaces = [i for i in networks if isinstance(i, dict) and i.get("iface")]
+
+    def over(name: str, seen: frozenset = frozenset()) -> list[dict]:
+        users = [i for i in ifaces if i["iface"] not in seen
+                 and name in f"{i.get('bridge_ports') or ''} {i.get('slaves') or ''}".split()]
+        return [x for u in users for x in (u, *over(u["iface"], seen | {u["iface"]}))]
+    out = []
+    for i in ifaces:
+        if i.get("type") == "eth":
+            chain = [i, *over(i["iface"])]
+            out.append({"nic": str(i["iface"])[:20], "used": len(chain) > 1 or bool(i.get("address")),
+                        "addresses": [str(c["address"]) for c in chain if c.get("address")]})
+    return sorted(out, key=lambda n: n["nic"])[:16]
+
+
 _NIC = re.compile(r"^net\d+$")
 _MAC = re.compile(r"([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})")
 

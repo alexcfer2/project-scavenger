@@ -6,12 +6,14 @@ Each one is plain language, says why it matters, and lists the devices it is abo
 
 from __future__ import annotations
 
+import ipaddress
 from dataclasses import asdict, dataclass, field
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .store import Coverage, Fact, Integration, Run
+from .identity import _canonical
+from .store import Coverage, Fact, IdentifierRow, Integration, Run
 
 LEVELS = {"action": 3, "worth_a_look": 2, "info": 1}
 SMART = {"camera", "iot_other", "smart_plug_switch", "sensor_hub", "tv_media", "speaker_assistant"}
@@ -74,6 +76,43 @@ def network_details(s: Session) -> list[dict]:
         entry = out.setdefault(n["scope"], {"scope": n["scope"], "subnet": n["subnet"], "local": False})
         entry.update(name=n.get("name"), vlan=n.get("vlan"), nic=n.get("interface"), speed_mbit=n.get("speed_mbit"))
     return sorted(out.values(), key=lambda n: (not n["local"], n["subnet"]))
+
+
+def network_ports(s: Session, graph: dict) -> dict[str, list[dict]]:
+    """The physical network ports Scavenger knows by name: the router's and the Proxmox machines'."""
+    out: dict[str, list[dict]] = {}
+    details = network_details(s)
+    gateway = next((n["id"] for n in graph["nodes"] if n.get("gateway")), None)
+    state = router_state(s)
+    ports: dict[str, dict] = {}
+    if nic := (state.get("wan") or {}).get("interface"):
+        ports[nic] = {"nic": nic, "wan": True, "scopes": []}
+    for n in details:
+        if n.get("nic"):
+            ports.setdefault(n["nic"], {"nic": n["nic"], "wan": False, "scopes": []})["scopes"].append(n["scope"])
+    if gateway and ports:
+        out[gateway] = [p | {"used": True} for p in ports.values()]
+
+    row = s.get(Integration, "proxmox")
+    live = {n["id"] for n in graph["nodes"]}
+    for node, nics in ((row.state or {}) if row else {}).get("node_nics", {}).items():
+        ident = s.scalars(select(IdentifierRow).where(IdentifierRow.type == "integration_id",
+                                                      IdentifierRow.value == f"pve-node/{node}",
+                                                      IdentifierRow.active.is_(True))).first()
+        eid = ident and _canonical(s, ident.entity_id)
+        if eid in live and nics and eid not in out:
+            out[eid] = [{"nic": n["nic"], "wan": False, "used": n["used"],
+                         "scopes": [d["scope"] for d in details
+                                    if any(_within(a, d["subnet"]) for a in n["addresses"])]}
+                        for n in nics]
+    return out
+
+
+def _within(address: str, subnet: str) -> bool:
+    try:
+        return ipaddress.ip_address(address) in ipaddress.ip_network(subnet)
+    except ValueError:
+        return False
 
 
 def summarise(s: Session, graph: dict) -> dict:

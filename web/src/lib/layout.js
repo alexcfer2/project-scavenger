@@ -1,6 +1,7 @@
 // Map layout: Internet → router → one box per network (LAN, VLANs…). Remote (Tailscale) devices sit on the
 // internet side, beside Internet (above it on narrow screens), and so do public addresses (Cloudflare). Inside each network, devices are grouped
 // under small headings and laid out as a tidy grid. Lines only where there is a real relationship.
+import { portsOf } from './ports.js';
 import { state as doorState, working } from './doors.js';
 
 export const W = 196;
@@ -94,7 +95,7 @@ function networkBox(id, net, all, maxCols, flags, dim, hubs = []) {
   return { width, height, children, data: { name: label, count: all.filter((n) => !n.drawn).length, dim } };
 }
 
-export function layout(graph, summary, { highlight = new Set(), selected = null, maxCols = 6, remote = null, open = null, drawn = null } = {}) {
+export function layout(graph, summary, { highlight = new Set(), selected = null, maxCols = 6, remote = null, open = null, drawn = null, nics = {} } = {}) {
   const wan = summary.wan;
   const live = graph.nodes.filter((n) => n.presence !== 'absent');
   const gateway = live.find((n) => n.gateway);
@@ -118,11 +119,17 @@ export function layout(graph, summary, { highlight = new Set(), selected = null,
   }
   const links = drawn?.links ?? [];
   const linked = (a, z) => links.find((l) => l.slice(0, 2).includes(a) && l.slice(0, 2).includes(z));
+  const things = new Set([...graph.nodes, ...(drawn?.items ?? [])].map((n) => n.id));
+  const plugs = (id) => portsOf(links, drawn?.ports?.[id], id, things);
+  const named = !!gateway && !!nics[gateway.id]; // the router's ports are drawn, so lines needn't name them
+  const cable = (nic, mbit) => (named ? speed(mbit) || undefined : linkLabel(nic, mbit));
   const trees = members.map((list) => {
     const taken = new Set();
     const hubs = list.filter((n) => PLUGS.includes(n.category) && links.some((l) => l.slice(0, 2).includes(n.id)));
     return hubs.map((hub) => {
       const kids = list.filter((n) => !hubs.includes(n) && !taken.has(n) && linked(hub.id, n.id));
+      const at = Object.fromEntries(Object.entries(plugs(hub.id).ports).map(([p, e]) => [e, +p]));
+      kids.sort((a, b) => at[a.id] - at[b.id]); // in port order, so lines don't cross
       kids.forEach((k) => taken.add(k));
       return { hub, kids };
     }).filter((t) => t.kids.length);
@@ -174,7 +181,7 @@ export function layout(graph, summary, { highlight = new Set(), selected = null,
     nodes.push({ id: gateway.id, type: 'device', position: { x: cx, y: shift + 100 }, draggable: false,
       data: { ...gateway, ...flags(gateway.id), tailscale: !!remote?.at_home[gateway.id], isPublic: !!open?.public[gateway.id] } });
     edges.push({ id: 'e-internet', source: 'internet', target: gateway.id, targetHandle: 'top',
-      label: linkLabel(wan?.interface, wan?.speed_mbit) });
+      label: cable(wan?.interface, wan?.speed_mbit), class: linkClass(wan?.speed_mbit) });
     top = 100;
   }
   let y = shift + top + 110;
@@ -197,9 +204,9 @@ export function layout(graph, summary, { highlight = new Set(), selected = null,
       const via = gateway ? members[i].filter((n) => PLUGS.includes(n.category) && linked(gateway.id, n.id)) : [];
       const behind = gateway && !linked(gateway.id, scope) && loose.some((n) => linked(n.id, scope));
       for (const n of via) edges.push({ id: `e-via-${n.id}`, source: gateway.id, target: n.id, targetHandle: 'top', zIndex: 5,
-        label: linkLabel(nets[i].nic, nets[i].speed_mbit), class: linkClass(nets[i].speed_mbit) });
+        label: cable(nets[i].nic, nets[i].speed_mbit), class: linkClass(nets[i].speed_mbit) });
       if (!via.length && !behind) edges.push({ id: `e-net-${i}`, source: gateway ? gateway.id : 'internet', target: `net-${i}`, targetHandle: 'top',
-        label: linkLabel(nets[i].nic, nets[i].speed_mbit), class: linkClass(nets[i].speed_mbit) });
+        label: cable(nets[i].nic, nets[i].speed_mbit), class: linkClass(nets[i].speed_mbit) });
       children.push(...b.children);
       x += b.width + BOX_GAP;
     }
@@ -251,6 +258,55 @@ export function layout(graph, summary, { highlight = new Set(), selected = null,
     if (a.id === gateway?.id && z.type === 'network') continue;
     edges.push({ id: `d-${a.id}-${z.id}`, source: a.id, sourceHandle: a.type === 'network' ? 'bottom' : undefined, target: z.id,
       targetHandle: 'top', zIndex: 5, label: speed(mbit) || undefined, class: linkClass(mbit) });
+  }
+
+  // Jacks: each cable ends at the port it's plugged into. Cables from above arrive at the top of a card.
+  const jacks = new Map();
+  const scopeOf = (n) => nets[Number(/^net-(\d+)$/.exec(n?.type === 'network' ? n.id : n?.parentId ?? '')?.[1])]?.scope;
+  for (const n of nodes) {
+    if (n.type !== 'device' || n.id === 'internet') continue;
+    if (n.data.category === 'switch' && (drawn?.ports?.[n.id] || links.some((l) => l.slice(0, 2).includes(n.id)))) {
+      const { count, ports } = plugs(n.id);
+      jacks.set(n.id, Array.from({ length: count }, (_, i) => ({ key: `p${i + 1}`, label: `${i + 1}`, side: 'bottom', used: !!ports[i + 1],
+        to: ports[i + 1], title: `Port ${i + 1}: ${ports[i + 1] ? byId.get(ports[i + 1])?.data.name ?? 'in use' : 'empty'}` })));
+    } else if (nics[n.id]) {
+      jacks.set(n.id, nics[n.id].map((p) => ({ key: `n${p.nic}`, label: p.nic, wide: true, side: n.id === gateway?.id && !p.wan ? 'bottom' : 'top',
+        used: p.used, wan: p.wan, scopes: p.scopes, title: `Network port ${p.nic}${p.used ? '' : ': not in use'}` })));
+    }
+  }
+  function jack(n, other, e, side) {
+    if (n.type !== 'device' || n.id === 'internet') return null;
+    const all = jacks.get(n.id) ?? [];
+    let j = all.find((p) => p.to === other.id);
+    if (!j && nics[n.id]) {
+      const fits = all.filter((p) => (other.id === 'internet' ? p.wan : p.scopes?.includes(scopeOf(other))));
+      const inUse = all.filter((p) => p.used && !p.wan);
+      j = fits.length === 1 ? fits[0] : n.id !== gateway?.id && inUse.length === 1 ? inUse[0] : null; // more than one: not known which
+    } else if (!j && other.type === 'device' && other.id !== 'internet' && n.data.category !== 'switch') {
+      j = { key: `c${other.id}`, label: '', side, used: true, title: `Cable to ${other.data.name}` };
+      jacks.set(n.id, [...all, j]);
+    }
+    if (!j) return null;
+    j.side = side;
+    j.used = true;
+    if (e.class === 'slow') j.slow = true;
+    if (e.label) j.title += ` · ${e.label}`;
+    return `j-${j.key}`;
+  }
+  for (const e of edges) {
+    if (e.class === 'remote') continue;
+    const [a, z] = [byId.get(e.source), byId.get(e.target)];
+    if (!a || !z) continue;
+    e.sourceHandle = jack(a, z, e, 'bottom') ?? e.sourceHandle;
+    e.targetHandle = jack(z, a, e, 'top') ?? e.targetHandle;
+  }
+  for (const [id, list] of jacks) {
+    const n = byId.get(id);
+    const some = list.length > 10 && !nics[id] ? list.filter((j) => j.used).slice(0, 10) : list; // big switches: the ports in use
+    const ends = new Set(edges.flatMap((e) => [e.source === id ? e.sourceHandle : null, e.target === id ? e.targetHandle : null]));
+    const keep = new Set([...some, ...list.filter((j) => ends.has(`j-${j.key}`))]);
+    const free = list.filter((j) => !j.used && !keep.has(j)).length;
+    n.data = { ...n.data, jacks: list.filter((j) => keep.has(j)), freeJacks: free };
   }
 
   // Which host runs a VM or container is shown on the card ("LXC on proxmox"), not as lines across the map.
