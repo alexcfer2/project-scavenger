@@ -6,12 +6,12 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_
 RUN useradd --uid 10001 --create-home scavenger
 WORKDIR /src/app
 
-# The ARP helper: the only program with a network privilege (docs/THREAT-MODEL.md §3).
+# The ARP and ping helpers: the only programs with a network privilege (docs/THREAT-MODEL.md §3).
 FROM base AS helper
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends gcc libc6-dev >/dev/null
-COPY app/helper/arpsweep.c /tmp/arpsweep.c
-RUN gcc -O2 -Wall -Wextra -Werror -D_FORTIFY_SOURCE=2 -fstack-protector-strong -fPIE -pie \
-        -Wl,-z,relro,-z,now -o /tmp/arpsweep /tmp/arpsweep.c
+COPY app/helper/arpsweep.c app/helper/pinger.c /tmp/
+RUN for p in arpsweep pinger; do gcc -O2 -Wall -Wextra -Werror -D_FORTIFY_SOURCE=2 -fstack-protector-strong -fPIE -pie \
+        -Wl,-z,relro,-z,now -o /tmp/$p /tmp/$p.c || exit 1; done
 
 # The web app (Svelte), built once and served by the Python app.
 FROM node:22-slim AS web
@@ -34,10 +34,11 @@ USER scavenger
 CMD ["pytest", "-q"]
 
 FROM deps AS runtime
-COPY --from=helper /tmp/arpsweep /usr/local/libexec/scavenger/arpsweep
+COPY --from=helper /tmp/arpsweep /tmp/pinger /usr/local/libexec/scavenger/
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends libcap2-bin >/dev/null \
- && chown root:root /usr/local/libexec/scavenger/arpsweep && chmod 0755 /usr/local/libexec/scavenger/arpsweep \
+ && chown root:root /usr/local/libexec/scavenger/* && chmod 0755 /usr/local/libexec/scavenger/* \
  && setcap cap_net_raw+ep /usr/local/libexec/scavenger/arpsweep \
+ && setcap cap_net_raw+ep /usr/local/libexec/scavenger/pinger \
  && apt-get purge -y -qq libcap2-bin >/dev/null && apt-get autoremove -y -qq >/dev/null \
  && rm -rf /var/lib/apt/lists/* \
  && find / -xdev -type f -perm /6000 -exec chmod a-s {} + \

@@ -19,7 +19,7 @@ services:
     restart: unless-stopped
     # Host networking: Scavenger must see your real network (ARP, mDNS). The web UI listens on port 8088.
     network_mode: host
-    # Least privilege: only NET_RAW, and only the small ARP helper can use it (docs/THREAT-MODEL.md §3).
+    # Least privilege: only NET_RAW, and only the small ARP and ping helpers can use it (docs/THREAT-MODEL.md §3).
     # Not "no-new-privileges": it would stop the helper's file capability from working. Instead the image has
     # no setuid/setgid programs, and NET_RAW is the only capability the container can ever hold.
     cap_drop: [ALL]

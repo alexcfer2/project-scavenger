@@ -18,6 +18,7 @@ from .discovery.scan import Scanner
 from .integrations import cloudflare, docker, hypervisor_sync, nas, router_sync, tailscale, wireguard
 from .model.engine import Engine
 from .model.store import open_store
+from .monitor import Monitor
 from .updates import Updates
 from .vault import Vault
 
@@ -44,11 +45,13 @@ def main() -> None:
         setup.consume()
 
     updates = Updates(engine.sessions)
-    app = create_app(scanner, setup, vault=vault, updates=updates)
+    monitor = Monitor(engine)
+    app = create_app(scanner, setup, vault=vault, updates=updates, monitor=monitor)
 
     @asynccontextmanager
     async def lifespan(_app):  # noqa: ANN001, ANN202
-        tasks = [asyncio.create_task(scanner.schedule()), asyncio.create_task(updates.schedule())]
+        tasks = [asyncio.create_task(scanner.schedule()), asyncio.create_task(updates.schedule()),
+                 asyncio.create_task(monitor.schedule()), asyncio.create_task(monitor.nightly())]
         yield
         for task in tasks:
             task.cancel()

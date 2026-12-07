@@ -1,5 +1,6 @@
 <script>
   import { Handle, Position, useUpdateNodeInternals } from '@xyflow/svelte';
+  import { millis } from '../lib/speed.js';
   import { ago, iconPath, label } from '../lib/devices.js';
   let { id, data } = $props();
   const refresh = useUpdateNodeInternals();
@@ -21,7 +22,9 @@
   <div class="text">
     <div class="name" title={data.name}>{data.name}</div>
     {#if internet && data.sub}<div class="kind" class:warn={data.warn}>{data.sub}</div>{/if}
-    {#if data.door}
+    {#if data.health}
+      <div class="kind" class:caution={data.health.state === 'fair' || data.health.state === 'poor'}>{data.health.state === 'off' ? 'Not answering' : `${millis(data.health.ms)}${data.health.loss >= 1 ? ` · ${Math.round(data.health.loss)}% lost` : ''}`}</div>
+    {:else if data.door}
       <div class="kind" class:caution={data.doorWarn}>{data.door}</div>
     {:else if data.vpn}
       <div class="kind">{data.online ? 'Connected' : data.last_seen ? `Last seen ${ago(data.last_seen)}` : 'Never connected'}</div>
@@ -42,6 +45,7 @@
       </div>
     {/each}
   {/if}
+  {#if data.health}<span class="pulse {data.health.state}" title={{ good: 'Good', fair: 'Fair', poor: 'Poor', off: 'Not answering' }[data.health.state]}>{{ good: '✓', fair: '!', poor: '!', off: '–' }[data.health.state]}</span>{/if}
   {#if data.isPublic}<span class="ts public" title="Reachable from the internet">Public</span>{/if}
   {#if data.tailscale}<span class="ts" title="Also on Tailscale">TS</span>{/if}
 </div>
@@ -71,6 +75,10 @@
   .jack.wide { padding: 0 4px; min-width: 0; overflow: hidden; }
   .jack.used { background: var(--accent); border-color: var(--accent); color: var(--surface); font-weight: 600; }
   .jack.slow { background: var(--warn); border-color: var(--warn); }
+  .pulse { flex: none; width: 18px; height: 18px; border-radius: 50%; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; color: var(--surface); background: var(--positive); }
+  .pulse.fair { background: var(--warn); }
+  .pulse.poor { background: var(--negative); }
+  .pulse.off { background: var(--text-3); }
   .text { min-width: 0; flex: 1; }
   .ts { flex: none; font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 999px; background: var(--sidebar);
         color: var(--text-2); }

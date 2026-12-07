@@ -1,6 +1,6 @@
 """Collectors that need no credentials. Each returns plain results; scan.py turns them into observations.
 
-- ARP sweep: through the `arpsweep` helper, the only privileged program (THREAT-MODEL.md §3).
+- ARP sweep: through the `arpsweep` helper, with `pinger`, the only privileged programs (THREAT-MODEL.md §3).
 - TCP connect: bounded async connects to a short list of common ports (gentle by default).
 - mDNS: listens for advertised services.
 - Reverse DNS: names from the local DNS server.

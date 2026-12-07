@@ -192,6 +192,30 @@ class Setting(Base):
     value: Mapped[dict[str, Any]] = mapped_column(default=dict)
 
 
+class PingBucket(Base):
+    """A quarter of an hour of pings to one device."""
+
+    __tablename__ = "pings"
+    entity_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    at: Mapped[datetime] = mapped_column(UTCDateTime(), primary_key=True)
+    sent: Mapped[int] = mapped_column(Integer, default=0)
+    got: Mapped[int] = mapped_column(Integer, default=0)
+    total_ms: Mapped[float] = mapped_column(Float, default=0.0)
+    worst_ms: Mapped[float] = mapped_column(Float, default=0.0)
+    __table_args__ = (Index("ix_ping_at", "at"),)
+
+
+class SpeedTest(Base):
+    __tablename__ = "speed_tests"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(16))  # "device": a browser to Scavenger; "internet"
+    entity_id: Mapped[str | None] = mapped_column(String(36))
+    at: Mapped[datetime] = mapped_column(UTCDateTime())
+    down: Mapped[float] = mapped_column(Float)  # Mbit/s
+    up: Mapped[float] = mapped_column(Float)
+    ping: Mapped[float] = mapped_column(Float)  # ms
+
+
 class Integration(Base):
     """A connected system (router, hypervisor). Credentials are encrypted (secrets.py); never returned by the API."""
 

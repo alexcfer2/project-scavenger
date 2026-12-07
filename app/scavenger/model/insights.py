@@ -216,6 +216,26 @@ def insights(s: Session, graph: dict, limit: int = 5) -> list[dict]:
     ports, segs = _ports(s), _segments(s)
     out: list[Insight] = _public_insights(s, graph)  # first: what the whole internet can see matters most
 
+    from . import health
+    tracking = s.get(Setting, "health")
+    if tracking and tracking.value.get("ping"):
+        h = health.view(s, graph)
+        seen = health.notable(h, graph)
+        if off := seen["off"]:
+            names = ", ".join(n["name"] for n in off[:3])
+            out.append(Insight("health-off", "worth_a_look",
+                               f"{names} stopped answering" if len(off) < 4
+                               else f"{len(off)} devices stopped answering",
+                               "Usually on, but not answering pings any more. Check it's switched on and connected.",
+                               [n["id"] for n in off], dismiss=about(*(n["id"] for n in off))))
+        if bad := seen["bad"]:
+            n = bad[0]
+            out.append(Insight("health-loss", "worth_a_look",
+                               f"{n['name']} has a poor connection" if len(bad) == 1
+                               else f"{len(bad)} devices have a poor connection",
+                               f"{n['name']} missed {round(h[n['id']]['loss'])}% of pings in the last 6 hours. On "
+                               "Wi-Fi that's usually a weak signal; on a cable, try another one.",
+                               [n["id"] for n in bad], dismiss=about(*(n["id"] for n in bad))))
     from . import vpn
     if old := vpn.unused(vpn.view(s, graph)):
         out.append(Insight("wireguard-unused", "worth_a_look",

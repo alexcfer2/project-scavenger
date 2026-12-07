@@ -1,0 +1,77 @@
+"""How well each device answers, from its pings. Nothing is said about a device that has never answered any."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+
+from sqlalchemy import case, func, select
+from sqlalchemy.orm import Session
+
+from .store import PingBucket, now
+
+RECENT, USUAL = timedelta(hours=6), timedelta(days=7)
+OFF_AFTER = timedelta(minutes=30)
+ALWAYS_ON = {"router", "firewall", "switch", "access_point", "hypervisor", "nas", "server", "camera"}
+LOSS, BAD_LOSS = 5.0, 15.0
+
+
+def view(s: Session, graph: dict, at: datetime | None = None) -> dict[str, dict]:
+    at = at or now()
+    ok = PingBucket.got > 0
+    # Loss is counted only while a device is there at all: being switched off isn't a bad connection.
+    recent = {r[0]: r for r in s.execute(select(
+        PingBucket.entity_id, func.sum(case((ok, PingBucket.sent), else_=0)), func.sum(PingBucket.got),
+        func.sum(PingBucket.total_ms)).where(PingBucket.at > at - RECENT).group_by(PingBucket.entity_id))}
+    week = {r[0]: r for r in s.execute(select(
+        PingBucket.entity_id, func.sum(PingBucket.got), func.sum(PingBucket.total_ms),
+        func.max(case((ok, PingBucket.at))), func.max(PingBucket.at), func.min(PingBucket.at))
+        .where(PingBucket.at > at - USUAL).group_by(PingBucket.entity_id))}
+    out = {}
+    for n in graph["nodes"]:
+        w = week.get(n["id"])
+        if not w or not w[1]:
+            continue
+        usual, last_ok, last, first = w[2] / w[1], _time(w[3]), _time(w[4]), _time(w[5])
+        _, sent, got, total = recent.get(n["id"], (None, 0, 0, 0.0))
+        ms = total / got if got else None
+        loss = 100 * (1 - got / sent) if sent else 0.0
+        state, why = "good", None
+        if last - last_ok >= OFF_AFTER:
+            state, why = "off", "stopped answering"
+        elif sent >= 30 and loss >= LOSS:
+            state, why = "poor" if loss >= BAD_LOSS else "fair", "dropping"
+        elif ms and last - first > timedelta(days=2) and ms > max(3 * usual, usual + 30):
+            state, why = "fair", "slower than usual"
+        out[n["id"]] = {"state": state, "why": why, "ms": round(ms, 1) if ms is not None else None,
+                        "loss": round(loss, 1), "usual": round(usual, 1), "last_ok": last_ok.isoformat()}
+    return out
+
+
+def _time(v: datetime | str) -> datetime:
+    from datetime import UTC
+    t = datetime.fromisoformat(v) if isinstance(v, str) else v
+    return t if t.tzinfo else t.replace(tzinfo=UTC)
+
+
+def history(s: Session, entity_id: str, hours: int, at: datetime | None = None) -> list[dict]:
+    """Evenly spaced points, oldest first. `ms` is None where nothing answered; gaps are times without checks."""
+    at = at or now()
+    step = 900 if hours <= 24 else 3600 if hours <= 168 else 4 * 3600
+    merged: dict[int, list[float]] = {}
+    for b in s.scalars(select(PingBucket).where(PingBucket.entity_id == entity_id,
+                                                PingBucket.at > at - timedelta(hours=hours))):
+        m = merged.setdefault(int(b.at.timestamp()) // step * step, [0, 0, 0.0])
+        m[0] += b.sent
+        m[1] += b.got
+        m[2] += b.total_ms
+    return [{"t": t, "ms": round(total / got, 1) if got else None, "lost": round(100 * (1 - got / sent), 1)}
+            for t, (sent, got, total) in sorted(merged.items())]
+
+
+def notable(v: dict[str, dict], graph: dict) -> dict[str, list[dict]]:
+    """Devices worth mentioning: kept-on ones that went quiet, and bad connections."""
+    nodes = {n["id"]: n for n in graph["nodes"]}
+    off = [nodes[e] for e, h in v.items() if h["state"] == "off" and nodes[e]["category"] in ALWAYS_ON]
+    bad = [nodes[e] for e, h in v.items() if h["why"] == "dropping"
+           and nodes[e]["category"] not in ("phone", "tablet", "unknown")]
+    return {"off": off, "bad": sorted(bad, key=lambda n: -v[n["id"]]["loss"])}

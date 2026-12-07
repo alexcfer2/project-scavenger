@@ -3,6 +3,7 @@
   import { ago, iconPath, label } from '../lib/devices.js';
   import { state as doorState, working } from '../lib/doors.js';
   import { speed } from '../lib/layout.js';
+  import DeviceHealth from './DeviceHealth.svelte';
   import MapSwitch from './MapSwitch.svelte';
   let { id, onclose, onrouter, onproxmox, onopen, onedit, home = null, ondocker, onnas, designExists = false, tailscale = null, ontailscale, doors = [], onchange } = $props();
   const apps = $derived(home?.apps?.[id]);
@@ -116,6 +117,7 @@
       {#if d.category === 'unknown'}Scavenger couldn't tell what this is yet. <button class="ghost inline" onclick={() => onedit?.(id)}>Tell it</button>
       {:else}Identified because {d.category_reason}.{/if}
     </p>
+    {#if home?.health?.[id]}<DeviceHealth {id} health={home.health[id]} />{/if}
     {#if d.hardware?.system}
       <h3 class="gh">Hardware</h3>
       <dl class="hw">

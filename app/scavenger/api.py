@@ -17,13 +17,14 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from . import __version__, api_docker, api_nas, api_wireguard
+from . import __version__, api_docker, api_health, api_nas, api_wireguard
 from .auth import COOKIE, Accounts, RateLimiter, SetupCode, password_problem
 from .discovery.scan import Scanner
 from .integrations import cloudflare, nas, opnsense, proxmox, tailscale
 from .model import apps as docker_apps
 from .model import board as boards
 from .model import design as designs
+from .model import health as healths
 from .model import public as publics
 from .model import remote as remotes
 from .model import storage, vpn
@@ -42,6 +43,7 @@ from .model.insights import (
 )
 from .model.presence import presence
 from .model.store import Coverage, Entity, Fact, IdentifierRow, Integration, Run, User, now
+from .monitor import Monitor
 from .updates import Updates
 from .vault import Vault
 
@@ -223,11 +225,12 @@ def hosted_guests(s, host_id: str) -> list[dict]:  # noqa: ANN001
 def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vault: Vault | None = None,
                opnsense_transport=None, proxmox_transport=None, tailscale_transport=None,  # noqa: ANN001
                cloudflare_transport=None, docker_transport=None, nas_reader=nas.read, wireguard_transport=None,  # noqa: ANN001  (test hooks: httpx transports)
-               updates: Updates | None = None) -> FastAPI:
+               updates: Updates | None = None, monitor: Monitor | None = None) -> FastAPI:
     app = FastAPI(title="Scavenger", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
     sessions = scanner.engine.sessions
     accounts = Accounts(sessions)
     updates = updates or Updates(sessions)
+    monitor = monitor or Monitor(scanner.engine)
     limiter = RateLimiter()
 
     def client(request: Request) -> str:
@@ -361,6 +364,7 @@ def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vaul
                     "public": public, "apps": apps, "connections": connections,
                     "nas": sorted(storage.view(s, graph)), "vpn": vpn.view(s, graph),
                     "dismissed": len(dismissed(s)),
+                    "health": healths.view(s, graph) if monitor.settings()["ping"] else {},
                     "version": {"running": version["running"], "update": version["state"] == "update"}}
 
     @app.post("/api/v1/insights/dismiss", dependencies=signed_in)
@@ -698,6 +702,7 @@ def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vaul
         return status
 
     api_docker.add_routes(app, scanner, signed_in, docker_transport)
+    api_health.add_routes(app, scanner, signed_in, monitor)
     api_nas.add_routes(app, scanner, signed_in, vault, nas_reader)
     api_wireguard.add_routes(app, scanner, signed_in, vault, wireguard_transport)
 

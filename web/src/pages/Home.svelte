@@ -10,6 +10,7 @@
   import Connections from '../components/Connections.svelte';
   import ConnectWireguard from '../components/ConnectWireguard.svelte';
   import VpnPanel from '../components/VpnPanel.svelte';
+  import HealthPanel from '../components/HealthPanel.svelte';
   import ConnectNas from '../components/ConnectNas.svelte';
   import ConnectDocker from '../components/ConnectDocker.svelte';
   import VersionPanel from '../components/VersionPanel.svelte';
@@ -32,6 +33,16 @@
   let dockerFor = $state(null); // the machine whose Docker is being connected
   let editIds = $state([]); // devices being named
   let drawing = $state(false); // the drawing board is open
+  let health = $state(null); // the Health panel's own, fuller picture
+  async function loadHealth() { try { health = await api('/health'); } catch { /* the next try may work */ } }
+  $effect(() => {
+    if (panel !== 'health') return;
+    loadHealth();
+    const t = setInterval(loadHealth, 30000);
+    return () => clearInterval(t);
+  });
+  // With Health open, the map shows how each device answers.
+  const graph = $derived(home && panel === 'health' && health?.ping ? { ...home.graph, nodes: home.graph.nodes.map((n) => ({ ...n, health: health.devices[n.id] })) } : home?.graph);
   let slim = $state(false); // side panel hidden: more room for the map; it comes over the map when needed
   try { slim = localStorage.getItem('scavenger-slim') === '1'; } catch { /* private window */ }
   function setSlim(v) {
@@ -145,10 +156,11 @@
             </div>
           </div>
           {#if home.design?.exists}<button onclick={() => (drawing = true)}>Edit design</button>{/if}
+          <button onclick={() => { selected = null; focus = null; panel = panel === 'health' ? null : 'health'; }}>Health</button>
           <button class="wide-only" onclick={() => setSlim(!slim)} aria-expanded={!slim}>{slim ? '‹ Show panel' : 'Hide panel ›'}</button>
         </div>
         <div class="mapbox card">
-          <NetworkMap graph={home.graph} summary={home.summary} remote={home.remote} open={home.public} drawn={home.drawn} nics={home.nics} vpn={home.vpn} wide={slim} {highlight} {selected}
+          <NetworkMap {graph} summary={home.summary} remote={home.remote} open={home.public} drawn={home.drawn} nics={home.nics} vpn={home.vpn} wide={slim} {highlight} {selected}
                       onselect={(id) => { selected = id; if (id) { focus = null; panel = null; } }} />
         </div>
       </section>
@@ -156,6 +168,8 @@
       <section class="side" class:needed={selected || panel}>
         {#if panel === 'connections'}
           <Connections connections={home.connections} onclose={() => (panel = null)} onopen={(p) => { dockerFor = null; panel = p; }} />
+        {:else if panel === 'health'}
+          <HealthPanel h={health} nodes={home.graph.nodes} onclose={() => (panel = null)} onchange={(v) => { health = v; load(); }} onopen={(id) => { selected = id; panel = null; }} />
         {:else if panel === 'connect-wireguard'}
           <ConnectWireguard nodes={home.graph.nodes} onclose={() => (panel = null)} onchange={load} />
         {:else if panel === 'connect-nas'}
@@ -307,6 +321,8 @@
   }
   @media (max-width: 900px) {
     .wide-only { display: none; }
+    .summary { flex-wrap: wrap; }
+    .summary > .grow { flex: 1 1 60%; }
     main { display: flex; flex-direction: column; overflow-y: auto; }
     .mapcol { flex: none; }
     .mapbox { flex: none; height: 65vh; min-height: 0; }
