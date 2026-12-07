@@ -7,6 +7,7 @@
     ['docker', 'connect-docker', 'Docker', 'The apps on your machines'],
     ['nas', 'connect-nas', 'NAS', 'Synology: storage, health and network ports'],
     ['tailscale', 'connect-tailscale', 'Tailscale', 'Devices that reach you from afar'],
+    ['wg', 'connect-wireguard', 'WireGuard', 'Who has a key to your network'],
     ['cloudflare', 'connect-cloudflare', 'Cloudflare', 'What the internet can reach'],
   ];
 </script>

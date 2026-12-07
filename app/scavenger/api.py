@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from . import __version__, api_docker, api_nas
+from . import __version__, api_docker, api_nas, api_wireguard
 from .auth import COOKIE, Accounts, RateLimiter, SetupCode, password_problem
 from .discovery.scan import Scanner
 from .integrations import cloudflare, nas, opnsense, proxmox, tailscale
@@ -26,11 +26,20 @@ from .model import board as boards
 from .model import design as designs
 from .model import public as publics
 from .model import remote as remotes
-from .model import storage
+from .model import storage, vpn
 from .model.classify import CATEGORIES, apply_classification, learn_key, product, vendors_of, web_links
 from .model.engine import live_entities
 from .model.graph import build_graph, display_name
-from .model.insights import insights, network_details, network_ports, next_steps, router_state, summarise
+from .model.insights import (
+    dismiss,
+    dismissed,
+    insights,
+    network_details,
+    network_ports,
+    next_steps,
+    router_state,
+    summarise,
+)
 from .model.presence import presence
 from .model.store import Coverage, Entity, Fact, IdentifierRow, Integration, Run, User, now
 from .updates import Updates
@@ -89,6 +98,11 @@ class DeviceIn(BaseModel):
 class DesignPatch(BaseModel):
     roles: dict[str, str] | None = None
     rules: dict[str, bool] | None = None
+
+
+class DismissIn(BaseModel):
+    rule: str = Field(max_length=80)
+    state: str = Field(max_length=64)
 
 
 class DesignAction(BaseModel):
@@ -208,7 +222,7 @@ def hosted_guests(s, host_id: str) -> list[dict]:  # noqa: ANN001
 
 def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vault: Vault | None = None,
                opnsense_transport=None, proxmox_transport=None, tailscale_transport=None,  # noqa: ANN001
-               cloudflare_transport=None, docker_transport=None, nas_reader=nas.read,  # noqa: ANN001  (test hooks: httpx transports)
+               cloudflare_transport=None, docker_transport=None, nas_reader=nas.read, wireguard_transport=None,  # noqa: ANN001  (test hooks: httpx transports)
                updates: Updates | None = None) -> FastAPI:
     app = FastAPI(title="Scavenger", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
     sessions = scanner.engine.sessions
@@ -333,7 +347,8 @@ def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vaul
                 c = connections.setdefault(r.kind.split(":")[0], {"count": 0, "error": False})
                 c["count"] += 1
                 c["error"] = c["error"] or bool(r.error)
-            steps = [st for st in next_steps(graph, connected(), bool(router_state(s).get("tailscale")))
+            steps = [st for st in next_steps(graph, connected(), bool(router_state(s).get("tailscale")),
+                                                docker_apps.wireguard(apps))
                      if not (st["id"] == "design" and design["exists"])]
             for st in steps:
                 if st["id"] == "design":
@@ -344,8 +359,21 @@ def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vaul
                     "drawn": d and boards.drawn(s, graph, summary["network_details"], d.data or {}),
                     "remote": remotes.view(s, graph, summary["network_details"]),
                     "public": public, "apps": apps, "connections": connections,
-                    "nas": sorted(storage.view(s, graph)),
+                    "nas": sorted(storage.view(s, graph)), "vpn": vpn.view(s, graph),
+                    "dismissed": len(dismissed(s)),
                     "version": {"running": version["running"], "update": version["state"] == "update"}}
+
+    @app.post("/api/v1/insights/dismiss", dependencies=signed_in)
+    def dismiss_insight(body: DismissIn) -> dict:
+        with sessions.begin() as s:
+            dismiss(s, body.rule, body.state)
+        return {"ok": True}
+
+    @app.post("/api/v1/insights/restore", dependencies=signed_in)
+    def restore_insights() -> dict:
+        with sessions.begin() as s:
+            dismiss(s, None, None)
+        return {"ok": True}
 
     # ---- version -------------------------------------------------------------------------------------
     @app.get("/api/v1/version", dependencies=signed_in)
@@ -671,6 +699,7 @@ def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vaul
 
     api_docker.add_routes(app, scanner, signed_in, docker_transport)
     api_nas.add_routes(app, scanner, signed_in, vault, nas_reader)
+    api_wireguard.add_routes(app, scanner, signed_in, vault, wireguard_transport)
 
     # ---- integrations: Tailscale -------------------------------------------------------------------
     def tailscale_status() -> dict:

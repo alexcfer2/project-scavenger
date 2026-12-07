@@ -111,7 +111,7 @@ function networkBox(id, net, all, maxCols, flags, dim, hubs = [], wifis = []) {
   return { width, height, children, data: { name: label, count: all.filter((n) => !n.drawn).length, dim } };
 }
 
-export function layout(graph, summary, { highlight = new Set(), selected = null, maxCols = 6, remote = null, open = null, drawn = null, nics = {} } = {}) {
+export function layout(graph, summary, { highlight = new Set(), selected = null, maxCols = 6, remote = null, open = null, drawn = null, nics = {}, vpn = [] } = {}) {
   const wan = summary.wan;
   const live = graph.nodes.filter((n) => n.presence !== 'absent');
   const gateway = live.find((n) => n.gateway);
@@ -193,7 +193,15 @@ export function layout(graph, summary, { highlight = new Set(), selected = null,
     return { id, t, doors, ...networkBox(id, { name: `Cloudflare · ${t.name}`, only: 'Public addresses' }, doors,
       Math.min(maxCols, doors.length > 4 ? 3 : 2), flags, dim) };
   }).filter((c) => c.doors.length);
-  const above = [tail, ...clouds].filter(Boolean);
+  // WireGuard: one box per server. Devices you said are ones at home show here only while connected.
+  const vpns = vpn.map((v) => {
+    const devices = v.peers.filter((p) => p.online || !p.home).map((p) => ({ ...p, remote: true, vpn: true, maybe: [], category: 'unknown',
+      presence: p.online ? 'present' : 'stale' }));
+    const id = `net-vpn-${v.id}`;
+    return { id, v, devices, ...networkBox(id, { name: `WireGuard${vpn.length > 1 && v.machine ? ` · ${v.machine.name}` : ''}`, only: 'Devices' }, devices,
+      Math.min(maxCols, 2), flags, dim) };
+  }).filter((x) => x.devices.length);
+  const above = [tail, ...clouds, ...vpns].filter(Boolean);
   const base = gateway ? 170 : 70; // boxes beside Internet end here, just above the home networks
   const shift = !above.length ? 0 : narrow ? above.reduce((h, b) => h + b.height + 50, 0)
     : Math.max(0, Math.max(...above.map((b) => b.height)) - base);
@@ -277,6 +285,20 @@ export function layout(graph, summary, { highlight = new Set(), selected = null,
 
   for (const w of wifis.flat()) {
     edges.push({ id: `e-${w.id}`, source: w.ap.id, target: w.id, targetHandle: 'top', class: 'remote', zIndex: 5 });
+  }
+  let right = cx + W + 80 + (tail ? tail.width + BOX_GAP : 0);
+  for (const x of vpns) {
+    nodes.push({ id: x.id, type: 'network', draggable: false, selectable: false, width: x.width, height: x.height,
+      style: `width:${x.width}px;height:${x.height}px`, data: { ...x.data, remote: true },
+      position: narrow ? { x: total / 2 - x.width / 2, y: down } : { x: right, y: beside(x) } });
+    nodes.push(...x.children);
+    right += x.width + BOX_GAP;
+    down += x.height + 50;
+    // Into the machine that runs it, when that's on the map.
+    const m = !narrow && x.v.machine && nodes.some((n) => n.id === x.v.machine.id) ? x.v.machine.id : null;
+    const toRouter = m && m === gateway?.id;
+    edges.push({ id: `e-${x.id}`, source: x.id, sourceHandle: narrow || (m && !toRouter) ? 'bottom' : 'left', target: m ?? 'internet',
+      targetHandle: narrow || (m && !toRouter) ? 'top' : 'right', class: 'remote', zIndex: 5 });
   }
   // The cables you drew, from the higher end to the lower one.
   const byId = new Map(nodes.map((n) => [n.id, n]));

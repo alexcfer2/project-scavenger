@@ -6,6 +6,7 @@ Each one is plain language, says why it matters, and lists the devices it is abo
 
 from __future__ import annotations
 
+import hashlib
 import ipaddress
 from dataclasses import asdict, dataclass, field
 
@@ -13,7 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .identity import _canonical
-from .store import Coverage, Fact, IdentifierRow, Integration, Run
+from .store import Coverage, Fact, IdentifierRow, Integration, Run, Setting
 
 LEVELS = {"action": 3, "worth_a_look": 2, "info": 1}
 SMART = {"camera", "iot_other", "smart_plug_switch", "sensor_hub", "tv_media", "speaker_assistant"}
@@ -31,6 +32,7 @@ class Insight:
     explanation: str
     entities: list[str] = field(default_factory=list)
     next_step: str | None = None
+    dismiss: str | None = None  # set: can be hidden until what it's about (this) changes
 
 
 @dataclass
@@ -40,6 +42,27 @@ class NextStep:
     value: str
     minutes: int
     available: bool = False  # the action itself arrives in a later milestone
+
+
+HIDDEN = "hidden-insights"
+
+
+def about(*things: str) -> str:
+    return hashlib.sha256("|".join(sorted(things)).encode()).hexdigest()[:16]
+
+
+def dismissed(s: Session) -> dict[str, str]:
+    row = s.get(Setting, HIDDEN)
+    return dict(row.value) if row else {}
+
+
+def dismiss(s: Session, rule: str | None, state: str | None) -> None:
+    """Hide one suggestion, until what it's about changes. No rule: show them all again."""
+    row = s.get(Setting, HIDDEN)
+    if row is None:
+        row = Setting(key=HIDDEN, value={})
+        s.add(row)
+    row.value = dict(list({**row.value, rule: state}.items())[-100:]) if rule else {}
 
 
 def _ports(s: Session) -> dict[str, set[int]]:
@@ -141,6 +164,25 @@ def _public_insights(s: Session, graph: dict) -> list[Insight]:
     up = [d for d in v["doors"] if d["status"] in ("healthy", "degraded")]
     risky = [d for d in up if d["protection"] == "open" and d["target"]
              and d["target"]["category"] in public.SENSITIVE]
+    from . import apps
+    found = apps.view(s, graph)
+    strong = [(d, p) for d in up if d["protection"] == "open" and d not in risky and (p := apps.powerful(s, d, found))]
+    control = [(d, name) for d, (kind, name) in strong if kind == "control"]
+    if control:
+        d, name = control[0]
+        out.append(Insight("public-control", "action", f"Anyone on the internet can open {name}",
+                           f"{d['label']} leads to it. It can control your machines or data, so keep it private: "
+                           "remove the public address, or put it behind a Cloudflare Access login.",
+                           sorted({x["target"]["id"] for x, _ in control})))
+    vaults = [(d, name) for d, (kind, name) in strong if kind == "passwords"]
+    if vaults:
+        d, name = vaults[0]
+        out.append(Insight("public-passwords", "worth_a_look", "Your password manager is open to the internet",
+                           f"Anyone can reach {name}'s login at {d['label']}. Check that new sign-ups and its admin "
+                           "page are off, and that everyone uses two-step login. Safest is to remove the public "
+                           "address and use it at home or over a VPN. A Cloudflare login isn't the answer here: it "
+                           "usually breaks the phone app.", sorted({x["target"]["id"] for x, _ in vaults}),
+                           dismiss=about(*(x["label"] for x, _ in vaults))))
     if risky:
         d = risky[0]
         out.append(Insight("public-sensitive", "action", f"Anyone on the internet can open {d['target']['name']}",
@@ -157,13 +199,15 @@ def _public_insights(s: Session, graph: dict) -> list[Insight]:
         out.append(Insight("public-broken", "worth_a_look", f"{broken[0]['label']} leads to a device that's gone",
                            f"It points at {broken[0]['target']['name']}, which no longer answers.",
                            [broken[0]["target"]["id"]]))
-    plain = [d for d in up if d["protection"] == "open" and d not in risky]
+    plain = [d for d in up if d["protection"] == "open" and d not in risky
+             and d not in [x for x, _ in strong]]
     if plain:
         out.append(Insight("public-open", "worth_a_look",
                            f"{_plural(len(plain), 'address is', 'addresses are')} open to anyone on the internet",
                            ", ".join(d["label"] for d in plain[:4]) + ". Fine for a public website. For anything "
                            "else, a Cloudflare Access login keeps strangers out.",
-                           sorted({d["target"]["id"] for d in plain if d["target"]})))
+                           sorted({d["target"]["id"] for d in plain if d["target"]}),
+                           dismiss=about(*(d["label"] for d in plain))))
     return out
 
 
@@ -172,6 +216,12 @@ def insights(s: Session, graph: dict, limit: int = 5) -> list[dict]:
     ports, segs = _ports(s), _segments(s)
     out: list[Insight] = _public_insights(s, graph)  # first: what the whole internet can see matters most
 
+    from . import vpn
+    if old := vpn.unused(vpn.view(s, graph)):
+        out.append(Insight("wireguard-unused", "worth_a_look",
+                           f"{_plural(len(old), 'WireGuard device')} not used for 3 months or more",
+                           ", ".join(p["name"] for p in old[:4]) + ". Each is a key to your network. Remove the ones "
+                           "you no longer need.", [], dismiss=about(*(p["id"] for p in old))))
     from . import storage
     for e, box in storage.view(s, graph).items():
         for n, (level, what, why) in enumerate(storage.problems(box) if e in nodes else []):
@@ -284,11 +334,14 @@ def insights(s: Session, graph: dict, limit: int = 5) -> list[dict]:
                            "If your router has more networks (VLANs) for Wi-Fi, guests or smart devices, "
                            "connecting it lets Scavenger see those too.", [], "connect-router"))
 
+    hidden = dismissed(s)
+    out = [i for i in out if not i.dismiss or hidden.get(i.rule) != i.dismiss]
     out.sort(key=lambda i: -LEVELS[i.level])
     return [asdict(i) for i in out[:limit]]
 
 
-def next_steps(graph: dict, connected: set[str] = frozenset(), uses_tailscale: bool = False) -> list[dict]:
+def next_steps(graph: dict, connected: set[str] = frozenset(), uses_tailscale: bool = False,
+               uses_wireguard: bool = False) -> list[dict]:
     nodes = [n for n in graph["nodes"] if n["presence"] in ("present", "stale")]
     unknown = sum(1 for n in nodes if n["category"] == "unknown")
     steps = []
@@ -303,6 +356,9 @@ def next_steps(graph: dict, connected: set[str] = frozenset(), uses_tailscale: b
                               available=True))
     if uses_tailscale and "tailscale" not in connected:
         steps.append(NextStep("connect-tailscale", "Connect Tailscale", "See the devices that reach you from afar", 2,
+                              available=True))
+    if uses_wireguard and not any(k.startswith("wg:") for k in connected):
+        steps.append(NextStep("connect-wireguard", "Connect WireGuard", "See who has a key to your network", 2,
                               available=True))
     steps.append(NextStep("design", "Design how you want it", "Scavenger will tell you when reality drifts", 5))
     return [asdict(x) for x in steps]

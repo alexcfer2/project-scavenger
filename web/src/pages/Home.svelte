@@ -8,6 +8,8 @@
   import ConnectTailscale from '../components/ConnectTailscale.svelte';
   import ConnectCloudflare from '../components/ConnectCloudflare.svelte';
   import Connections from '../components/Connections.svelte';
+  import ConnectWireguard from '../components/ConnectWireguard.svelte';
+  import VpnPanel from '../components/VpnPanel.svelte';
   import ConnectNas from '../components/ConnectNas.svelte';
   import ConnectDocker from '../components/ConnectDocker.svelte';
   import VersionPanel from '../components/VersionPanel.svelte';
@@ -30,11 +32,19 @@
   let dockerFor = $state(null); // the machine whose Docker is being connected
   let editIds = $state([]); // devices being named
   let drawing = $state(false); // the drawing board is open
+  let slim = $state(false); // side panel hidden: more room for the map; it comes over the map when needed
+  try { slim = localStorage.getItem('scavenger-slim') === '1'; } catch { /* private window */ }
+  function setSlim(v) {
+    slim = v;
+    if (v) { selected = null; panel = null; focus = null; }
+    try { localStorage.setItem('scavenger-slim', v ? '1' : '0'); } catch { /* private window */ }
+  }
   let timer;
 
   const highlight = $derived(new Set(focus?.entities ?? []));
   const remoteDevice = $derived(home?.remote?.devices.find((d) => d.id === selected));
   const door = $derived(home?.public?.doors.find((d) => d.id === selected));
+  const vpnPeer = $derived(home?.vpn.flatMap((v) => v.peers.map((p) => ({ ...p, machine: v.machine }))).find((p) => p.id === selected));
   const drawnItem = $derived(home?.drawn?.items.find((d) => d.id === selected));
   const plugged = $derived(drawnItem ? home.drawn.links.filter((l) => l.includes(selected)).map((l) => (l[0] === selected ? l[1] : l[0]))
     .map((id) => [...home.graph.nodes, ...home.drawn.items].find((n) => n.id === id)?.name).filter(Boolean) : []);
@@ -71,6 +81,15 @@
     } else {
       panel = id;
     }
+  }
+  async function hide(i) {
+    await api('/insights/dismiss', { method: 'POST', body: { rule: i.rule, state: i.dismiss } });
+    focus = null;
+    load();
+  }
+  async function unhide() {
+    await api('/insights/restore', { method: 'POST' });
+    load();
   }
   function toggleInsight(i) {
     focus = focus === i ? null : i;
@@ -114,7 +133,7 @@
       <p class="muted">{home.scan.devices_found ? `${home.scan.devices_found} devices so far` : 'This takes about a minute.'}</p>
     </div>
   {:else}
-    <main>
+    <main class:slim>
       <section class="mapcol">
         <div class="summary">
           <div class="big">{home.summary.devices}</div>
@@ -126,16 +145,19 @@
             </div>
           </div>
           {#if home.design?.exists}<button onclick={() => (drawing = true)}>Edit design</button>{/if}
+          <button class="wide-only" onclick={() => setSlim(!slim)} aria-expanded={!slim}>{slim ? '‹ Show panel' : 'Hide panel ›'}</button>
         </div>
         <div class="mapbox card">
-          <NetworkMap graph={home.graph} summary={home.summary} remote={home.remote} open={home.public} drawn={home.drawn} nics={home.nics} {highlight} {selected}
+          <NetworkMap graph={home.graph} summary={home.summary} remote={home.remote} open={home.public} drawn={home.drawn} nics={home.nics} vpn={home.vpn} fit={slim} {highlight} {selected}
                       onselect={(id) => { selected = id; if (id) { focus = null; panel = null; } }} />
         </div>
       </section>
 
-      <section class="side">
+      <section class="side" class:needed={selected || panel}>
         {#if panel === 'connections'}
           <Connections connections={home.connections} onclose={() => (panel = null)} onopen={(p) => { dockerFor = null; panel = p; }} />
+        {:else if panel === 'connect-wireguard'}
+          <ConnectWireguard nodes={home.graph.nodes} onclose={() => (panel = null)} onchange={load} />
         {:else if panel === 'connect-nas'}
           <ConnectNas nodes={home.graph.nodes} device={dockerFor} onclose={() => (panel = null)} onchange={load} onopen={(id) => { selected = id; panel = null; }} />
         {:else if panel === 'connect-docker'}
@@ -160,6 +182,8 @@
                      oncloudflare={() => { panel = 'connect-cloudflare'; selected = null; }} />
         {:else if remoteDevice}
           <RemotePanel device={remoteDevice} onclose={() => (selected = null)} onopen={(id) => (selected = id)} onchange={load} />
+        {:else if vpnPeer}
+          {#key vpnPeer.id}<VpnPanel peer={vpnPeer} nodes={home.graph.nodes} onclose={() => (selected = null)} onopen={(id) => (selected = id)} onchange={load} />{/key}
         {:else if drawnItem}
           <aside class="card drawn">
             <button class="ghost back" onclick={() => (selected = null)}>‹ Back</button>
@@ -169,7 +193,7 @@
             {#if drawnItem.category === 'switch'}{#key selected}<MapSwitch id={selected} {home} onchange={load} />{/key}{/if}
             <button class="edit" onclick={() => (drawing = true)}>Edit design</button>
           </aside>
-        {:else if selected && !/^(ts|cf|new):/.test(selected)}
+        {:else if selected && !/^(ts|cf|new|wg):/.test(selected)}
           <Inspector id={selected} onclose={() => (selected = null)}
                      onrouter={() => { panel = 'connect-router'; selected = null; }}
                      onproxmox={() => { panel = 'connect-proxmox'; selected = null; }}
@@ -196,10 +220,12 @@
                   <span class="small muted">{i.explanation}</span>
                 </span>
               </button>
+              {#if i.dismiss && focus?.rule === i.rule}<button class="ghost small hide" onclick={() => hide(i)}>I've checked this, hide it</button>{/if}
             {:else}
               <p class="muted">Nothing worth your attention right now.</p>
             {/each}
           </div>
+          {#if home.dismissed}<button class="ghost small hide" onclick={unhide}>Show what I've hidden</button>{/if}
 
           <h3>Next steps</h3>
           <div class="list">
@@ -271,8 +297,16 @@
   .drawn { overflow-y: auto; }
   .drawn .edit { margin-top: var(--s4); }
   .drawn .back { margin: -8px 0 8px -12px; }
+  .hide { align-self: flex-start; padding: 2px 4px; }
   .step.soon { opacity: 0.85; }
+  @media (min-width: 901px) {
+    main.slim { grid-template-columns: 1fr; position: relative; }
+    main.slim .side { display: none; }
+    main.slim .side.needed { display: flex; position: absolute; top: var(--s4); right: var(--s4); bottom: var(--s4); width: 360px; z-index: 5;
+                             border-radius: var(--r-lg); box-shadow: var(--shadow-pop); }
+  }
   @media (max-width: 900px) {
+    .wide-only { display: none; }
     main { display: flex; flex-direction: column; overflow-y: auto; }
     .mapcol { flex: none; }
     .mapbox { flex: none; height: 65vh; min-height: 0; }

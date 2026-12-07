@@ -6,6 +6,7 @@ community catalogue come later; both reuse `signature()`.
 
 from __future__ import annotations
 
+import html
 from dataclasses import dataclass
 
 from sqlalchemy import select
@@ -186,7 +187,8 @@ def web_links(s: Session, entity_id: str) -> list[dict]:
         if loc.startswith("https://") and status in (301, 302, 307, 308):
             continue  # just a redirect; the HTTPS page itself is listed from its own port
         if status and status < 500:
-            links[url] = {"url": url, "title": p.get("title", ""), "secure": url.startswith("https://")}
+            title = " ".join(html.unescape(str(p.get("title") or "")).split())  # "My&nbsp;NAS"
+            links[url] = {"url": url, "title": title, "secure": url.startswith("https://")}
     return sorted(links.values(), key=lambda link: (not link["secure"], not link["title"], link["url"]))
 
 

@@ -153,3 +153,34 @@ def test_nothing_running_there_is_explained():
         raise httpx.ConnectError("[Errno 111] Connection refused")
     with pytest.raises(docker.DockerError, match="Nothing is running there on port 2375"):
         docker.fetch("10.20.0.10", 2375, httpx.MockTransport(refuse))
+
+
+def test_apps_that_guard_everything_else_are_recognised(env):
+    def door(port):
+        return {"target": {"id": "m"}, "port": port}
+    found = {"m": {"apps": [{"name": "x", "image": image, "ports": [{"port": port, "proto": "tcp", "local": False}]}
+                            for image, port in (("vaultwarden/server:latest", 1), ("portainer/portainer-ce", 2),
+                                                ("example/photos", 3))]}}
+    with env.sc.engine.sessions() as s:
+        assert apps.powerful(s, door(1), found) == ("passwords", "Vaultwarden")
+        assert apps.powerful(s, door("2"), found) == ("control", "Portainer")
+        assert apps.powerful(s, door(3), found) is None and apps.powerful(s, {"target": None, "port": 1}, found) is None
+        assert apps.powerful(s, door(None), found) is None
+
+
+def test_a_public_password_manager_is_pointed_out(env, monkeypatch):
+    env.fake.answers["/containers/json"] = [{"Names": ["/vw"], "Image": "vaultwarden/server", "Ports": [
+        {"IP": "0.0.0.0", "PrivatePort": 80, "PublicPort": 8080, "Type": "tcp"}]}]
+    connect(env)
+    from scavenger.model import public
+    d = {"label": "vault.example.com", "status": "healthy", "protection": "open", "port": 8080,
+         "target": {"id": env.pve, "name": "pve1", "category": "server", "presence": "present"}}
+    real = public.view
+    monkeypatch.setattr(public, "view", lambda s, g, *a: {"doors": [d], "tunnels": [], "public": {}})
+    found = env.get("/api/v1/home").json()["insights"]
+    i = next(i for i in found if i["rule"] == "public-passwords")
+    assert "vault.example.com" in i["explanation"] and i["dismiss"]
+    assert "public-open" not in [x["rule"] for x in found]  # said once, not twice
+    d["protection"] = "login"
+    assert "public-passwords" not in [x["rule"] for x in env.get("/api/v1/home").json()["insights"]]
+    monkeypatch.setattr(public, "view", real)

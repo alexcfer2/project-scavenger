@@ -3,6 +3,13 @@
 Scavenger reads this file from GitHub when you ask it to check for updates, so keep the format: newest first, one
 `## version - date` heading each, and plain one-line bullets.
 
+## 0.9.0 - 2026-12-07
+
+- Connect WireGuard to see who has a key to your network, and which keys are no longer used
+- A warning when a password manager or control panel is open to the internet
+- Hide the side panel to give the map more room
+- Hide a suggestion once you've checked it; it comes back if things change
+
 ## 0.8.0 - 2026-12-07
 
 - Connect a Synology NAS to see its storage, disk health and network ports
