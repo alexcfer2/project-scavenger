@@ -42,6 +42,8 @@
       <code class="cmd">docker compose pull && docker compose up -d</code>
       <p class="small faint">Your data and connections are kept. For a big update, download a backup first.</p>
     {/if}
+    <h3>Something wrong, or missing?</h3>
+    <p class="small muted"><a href="https://github.com/alexcfer2/project-scavenger/issues/new/choose" target="_blank" rel="noopener noreferrer">Tell us on GitHub ›</a> It's public, so leave out addresses and passwords, and check screenshots first.</p>
   {/if}
 </aside>
 

@@ -1,0 +1,28 @@
+name: I tried it
+description: How did it go on your network? Good or bad, two minutes of yours saves us days.
+labels: [tried-it]
+body:
+  - type: textarea
+    attributes:
+      label: What did it get wrong?
+      description: Devices it misnamed, missed or invented; lines that aren't there; anything that confused you.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: What did it show you that you didn't know?
+  - type: input
+    attributes:
+      label: Your gear
+      description: Only what you're happy to share publicly.
+      placeholder: pfSense, UniFi, TrueNAS, about 60 devices
+  - type: dropdown
+    attributes:
+      label: Would you keep it running?
+      options: ['Yes', 'Maybe', 'No']
+  - type: checkboxes
+    attributes:
+      label: Before you send
+      options:
+        - label: I've left out passwords, tokens, public addresses and anything else I wouldn't want strangers to see, in text and in screenshots.
+          required: true

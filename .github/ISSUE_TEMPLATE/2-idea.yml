@@ -1,0 +1,16 @@
+name: An idea
+description: Something that would help you understand or look after your network.
+labels: [idea]
+body:
+  - type: textarea
+    attributes:
+      label: What are you trying to do?
+      description: The problem is more useful to us than the solution.
+    validations:
+      required: true
+  - type: checkboxes
+    attributes:
+      label: Before you send
+      options:
+        - label: I've left out passwords, tokens, public addresses and anything else I wouldn't want strangers to see, in text and in screenshots.
+          required: true

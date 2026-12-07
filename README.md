@@ -1,43 +1,94 @@
-<img src="docs/brand/scavenger-logo.svg" alt="Scavenger" height="64">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/scavenger-logo-dark.svg">
+  <img src="docs/brand/scavenger-logo.svg" alt="Scavenger" height="64">
+</picture>
 
-# Scavenger
+**See your whole home network, understand it, and keep it the way you want it.**
 
-**A network topology management tool for homelab hobbyists**, so they can confidently understand, manage and
-document their own network, for safer homelabs.
+Scavenger finds everything on your network, draws how it's connected, and tells you in plain language what deserves your
+attention. It's free, open source, runs on your own machine, and only ever looks: it can't change anything.
 
-Scavenger finds what's on your network, draws the actual topology, lets you design the target topology, and
-shows the gaps, including what it can't verify. Open source, self-hosted, read-only.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/map-dark.png">
+  <img src="docs/images/map-light.png" alt="A map of a home network: the internet, a router, and three networks of devices, beside a list of things worth attention">
+</picture>
 
-Three pillars: **Discover** what's there · **Design** the network you want and see the gaps · **Community**:
-learn how other homelabs do it ([docs/COMMUNITY.md](docs/COMMUNITY.md), opt-in).
+<sub>A made-up home. Every picture here is of invented devices.</sub>
 
-- **Status:** concept v0.2 (2026-12-06). Design: [docs/CONCEPT.md](docs/CONCEPT.md). What needs credentials
-  and why: [docs/ACCESS.md](docs/ACCESS.md). Prior art: [docs/LANDSCAPE.md](docs/LANDSCAPE.md).
-- **Repo:** https://github.com/alexcfer2/project-scavenger (public).
-- **Runs as:** one Docker container, from [`compose.yaml`](compose.yaml) (e.g. in a Proxmox LXC).
-- **Licence:** [AGPL-3.0](LICENSE); the [`schema/`](schema/) folder is Apache-2.0. Contributions under a [CLA](CLA.md): see [CONTRIBUTING.md](CONTRIBUTING.md).
-- **Copyright:** © 2026 brazuca.work.
+> [!NOTE]
+> **Early days.** It works well on the network it was built on. We're looking for people to try it on theirs:
+> [tell us how it went](https://github.com/alexcfer2/project-scavenger/issues/new/choose).
+
+## What it does
+
+**Discovers.** Servers, phones, cameras and smart plugs, which network each is on, and which VM runs on which machine. Connect
+your router or Proxmox and it sees the networks it can't reach by itself.
+
+**Explains.** "Your password manager is open to the internet." "This camera keeps dropping out." "Your NAS is 92% full." What
+it means and what to do about it, without the jargon.
+
+**Remembers how it should be.** Draw your network the way you want it: add the switch nothing can see, plan a VLAN, drag
+devices into it. Scavenger tells you when reality drifts.
+
+<img src="docs/images/design.png" alt="The drawing board: networks as boxes, a switch being connected port by port">
+
+**Keeps watch.** Response times and dropouts over time, how fast each device really is, and your internet speed.
+
+<img src="docs/images/device.png" alt="A camera's panel, with a graph of its response time and missed pings">
 
 ## Install
 
-On a Linux machine with Docker (a Proxmox LXC or VM, a mini PC, a Raspberry Pi 4 or newer). Not Docker Desktop for Mac or
-Windows: it can't see your real network.
+On a Linux machine with Docker: a Proxmox LXC or VM, a mini PC, or a Raspberry Pi 4 or newer. Not Docker Desktop for Mac or
+Windows, which can't see your real network.
 
 ```sh
 mkdir scavenger && cd scavenger
 curl -fsSLO https://raw.githubusercontent.com/alexcfer2/project-scavenger/main/compose.yaml
 docker compose up -d
-docker logs scavenger 2>&1 | grep "Setup code"        # asked for once, to create your account
+docker logs scavenger 2>&1 | grep "Setup code"
 ```
 
-Then open `http://<this machine>:8088`. It scans the network it's on, then every hour.
+Open `http://<that machine>:8088`, enter the code, and it starts looking around.
 
-**Update:** in the same folder, `docker compose pull && docker compose up -d`. Your data is kept.
-
+**Update:** in the same folder, `docker compose pull && docker compose up -d`. Your data is kept.<br>
 **Remove:** `docker compose down`, or `docker compose down -v` to erase its data too.
 
-Running an IDS such as CrowdSec on your router? Nothing to configure: see [docs/NETWORK-SAFETY.md](docs/NETWORK-SAFETY.md)
-for what Scavenger sends and how it stays out of trouble.
+In a Proxmox LXC, switch on *nesting* under Options > Features.
+
+## What it connects to
+
+All optional. Each one adds to the map, and Scavenger shows you how to make a key that can only read.
+
+| | Adds |
+|---|---|
+| **OPNsense** | Every network and device, not just the one Scavenger is on |
+| **Proxmox** | VMs and containers, inside the machine they run on |
+| **Docker** | The apps on each machine |
+| **Synology** | Storage, disk health, network ports |
+| **Cloudflare Tunnel** | What the whole internet can reach, and whether it asks for a login |
+| **Tailscale** | Devices that reach you from elsewhere |
+| **WireGuard** (Linux; wg-easy in beta) | Who has a key to your network |
+
+Planned: UniFi, pfSense, TrueNAS, Unraid and other hypervisors.
+[Tell us what you need](https://github.com/alexcfer2/project-scavenger/issues/new/choose).
+
+## Is it safe?
+
+- **It only looks.** No password guessing, no attacks, no changes.
+- **Nothing leaves your home** unless you switch on something that needs to, like Cloudflare, and it says so first. No
+  accounts, no tracking.
+- **It's gentle.** Built not to set off intrusion detectors such as CrowdSec: [what it sends](docs/NETWORK-SAFETY.md).
+- **Keys are encrypted,** and it asks for the weakest that will do: [what each one gives](docs/ACCESS.md).
+- **Keep it at home.** Don't put Scavenger itself on the internet. Reach it from outside with a VPN.
+
+How it's protected, and what it can't protect against: [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md).
+Found a hole? [SECURITY.md](SECURITY.md).
+
+## Good to know
+
+- It can't see cables. Lines to switches are ones you draw.
+- It can't see Wi-Fi either, so it assumes: no cable drawn means Wi-Fi, and it's labelled that way.
+- It was built with a lot of help from AI, which writes most of the code. Over 190 tests run before every release.
 
 ## Development
 
@@ -53,3 +104,8 @@ docker compose --profile dev run --rm test ruff check .     # lint
 Releasing: bump the version (see [CLAUDE.md](CLAUDE.md)), then push a tag like `v1.2.3`. GitHub tests, builds and publishes it.
 
 Code: [`app/`](app/) (engine in `app/scavenger/model`, simulated lab in `app/scavenger/sim`).
+
+## Licence
+
+[AGPL-3.0](LICENSE); the [`schema/`](schema/) folder is Apache-2.0. Contributions under a [CLA](CLA.md): see
+[CONTRIBUTING.md](CONTRIBUTING.md). © 2026 brazuca.work. Why it is the way it is: [docs/CONCEPT.md](docs/CONCEPT.md).
