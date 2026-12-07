@@ -3,6 +3,13 @@
 Scavenger reads this file from GitHub when you ask it to check for updates, so keep the format: newest first, one
 `## version - date` heading each, and plain one-line bullets.
 
+## 0.6.1 - 2026-12-07
+
+- Switches you add appear on the map, with lines to everything plugged into them
+- Connection speeds on those lines: your router's own, or the ones you set
+- VMs and containers are shown inside the machine they run on
+- Drop a device onto a switch to connect it
+
 ## 0.6.0 - 2026-12-07
 
 - Design your network on a drawing board: add, drag, connect and remove

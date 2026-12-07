@@ -5,7 +5,8 @@ It edits the same design document as everything else (design.py), plus:
     networks: {"new:…": {"role", "name", "vlan"}}  networks you drew that don't exist yet
     planned:  {"new:…": {"name", "category", "status": "have"|"plan", "network"}}  things Scavenger can't see:
               already there (an unmanaged switch) or not bought yet
-    links:    [[id, id], ...]  cables you drew; recorded, never checked (nothing on the network proves a cable)
+    links:    [[id, id] or [id, id, Mbit/s], ...]  cables you drew; recorded, never
+              checked (nothing on the network proves a cable)
     board:    {id: [x, y, network]}  where things are drawn; a device's position is inside its network's box
 
 An unused position (its network changed since) is dropped, and the page finds the device a free spot.
@@ -48,9 +49,11 @@ def view(s: Session, graph: dict, details: list[dict], version: int, data: dict)
         n = real.get(scope, {})
         new = scope.startswith("new:")
         nets.append({"id": scope, "new": new, "role": spec.get("role", "other"), "subnet": n.get("subnet"),
+                     "speed_mbit": n.get("speed_mbit"),
                      "name": spec.get("name") if new else n.get("name") or n.get("subnet") or scope.rsplit(":", 1)[-1],
                      "vlan": spec.get("vlan") if new else n.get("vlan"), **at(scope)})
-    missing_nets = [{"id": k, "new": False, "role": guess_role(n), "subnet": n["subnet"], "vlan": n.get("vlan"),
+    missing_nets = [{"id": k, "new": False, "role": guess_role(n), "subnet": n["subnet"],
+                     "speed_mbit": n.get("speed_mbit"), "vlan": n.get("vlan"),
                      "name": n.get("name") or n["subnet"], "x": None, "y": None}
                     for k, n in real.items() if k not in data.get("networks", {})]
     if not started:
@@ -87,16 +90,33 @@ def view(s: Session, graph: dict, details: list[dict], version: int, data: dict)
         links += [[gateway or INTERNET, b["id"]] for b in nets]
         links += [[sw, e] for sw, p in data.get("ports", {}).items() for e in p.get("ports", {}).values() if e]
     return {"version": version, "networks": nets, "items": items, "internet": at(INTERNET),
-            "links": _links([[_resolve(s, a), _resolve(s, b)] for a, b in links], ids),
+            "links": _links(_resolved(s, links), ids),
             "spare": spare, "spare_networks": missing_nets}
 
 
 def _links(links: list, ids: set[str]) -> list[list[str]]:
     seen: dict[frozenset, list[str]] = {}
-    for a, b in links:
+    for a, b, *speed in links:
         if a != b and a in ids and b in ids:
-            seen.setdefault(frozenset((a, b)), [a, b])
+            seen.setdefault(frozenset((a, b)), [a, b, *speed])
     return list(seen.values())
+
+
+def _resolved(s: Session, links: list) -> list:
+    return [[_resolve(s, a), _resolve(s, b), *speed] for a, b, *speed in links]
+
+
+def drawn(s: Session, graph: dict, details: list[dict], data: dict) -> dict:
+    """What you drew that belongs on the map of today: things you have, and the cables between them."""
+    real = {n["scope"] for n in details}
+    items = [{"id": k, "name": v["name"], "category": v["category"], "drawn": True, "presence": "present",
+              "network": v["network"] if v.get("network") in real else None}
+             for k, v in data.get("planned", {}).items() if v["status"] == "have"]
+    links = _resolved(s, data.get("links") or [])
+    links += _resolved(s, [[sw, e] for sw, p in data.get("ports", {}).items()
+                           for e in p.get("ports", {}).values() if e])
+    ids = {n["id"] for n in graph["nodes"]} | {i["id"] for i in items} | real | {INTERNET}
+    return {"items": items, "links": _links(links, ids)}
 
 
 def apply(s: Session, data: dict, graph: dict, details: list[dict], body: dict) -> None:

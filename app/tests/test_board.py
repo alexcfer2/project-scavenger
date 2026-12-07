@@ -139,3 +139,17 @@ def test_a_stale_or_invalid_board_is_refused(c):
                    {"internet": {"x": 1e9, "y": 0}}):
         assert save(c, {**b, **change}).status_code == 422, change
     assert c.get("/api/v1/design").json()["version"] == 1
+
+
+def test_what_you_have_is_on_the_map_with_its_cables_and_speeds(c):
+    assert c.get("/api/v1/home").json()["drawn"] == {"items": [], "links": []}
+    b = drawn(c)
+    pve = item(b, "pve1")["id"]
+    b["items"] += [new(SW, "Desk switch", network=SEG.scope_id), new("new:later-1", "Later", status="plan")]
+    b["links"] = [["internet", SW], [SW, pve, 2500], [SW, "new:later-1"]]
+    assert save(c, b).status_code == 200
+    d = c.get("/api/v1/home").json()["drawn"]
+    assert [(i["name"], i["network"]) for i in d["items"]] == [("Desk switch", SEG.scope_id)]
+    assert d["links"] == [["internet", SW], [SW, pve, 2500]]  # nothing to what isn't there yet
+    assert drawn(c)["links"] == b["links"]
+    assert save(c, {**drawn(c), "links": [[SW, pve, 0]]}).status_code == 422

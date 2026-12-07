@@ -18,7 +18,7 @@
       <div class="kind" class:caution={data.doorWarn}>{data.door}</div>
     {:else if data.remote}
       <div class="kind">{data.maybe.length ? 'Same as one at home?' : data.online ? `${label(data.category)} · online` : data.last_seen ? `Last seen ${ago(data.last_seen)}` : 'Offline'}</div>
-    {:else if !internet}<div class="kind">{data.product && data.product.toLowerCase() !== data.name.toLowerCase() ? data.product : label(data.category)}{data.host ? ` · ${data.host.kind ?? 'VM'} on ${data.host.name}` : ''}{data.presence === 'stale' ? ' · not seen lately' : ''}</div>{/if}
+    {:else if !internet}<div class="kind">{data.product && data.product.toLowerCase() !== data.name.toLowerCase() ? data.product : label(data.category)}{data.host ? ` · ${data.host.kind ?? 'VM'}${data.nested ? '' : ` on ${data.host.name}`}` : ''}{data.presence === 'stale' ? ' · not seen lately' : ''}</div>{/if}
   </div>
   {#if data.isPublic}<span class="ts public" title="Reachable from the internet">Public</span>{/if}
   {#if data.tailscale}<span class="ts" title="Also on Tailscale">TS</span>{/if}

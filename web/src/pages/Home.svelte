@@ -30,6 +30,9 @@
   const highlight = $derived(new Set(focus?.entities ?? []));
   const remoteDevice = $derived(home?.remote?.devices.find((d) => d.id === selected));
   const door = $derived(home?.public?.doors.find((d) => d.id === selected));
+  const drawnItem = $derived(home?.drawn?.items.find((d) => d.id === selected));
+  const plugged = $derived(drawnItem ? home.drawn.links.filter((l) => l.includes(selected)).map((l) => (l[0] === selected ? l[1] : l[0]))
+    .map((id) => [...home.graph.nodes, ...home.drawn.items].find((n) => n.id === id)?.name).filter(Boolean) : []);
   const scanning = $derived(home?.scan.running ?? false);
   const firstScan = $derived(home && home.summary.devices === 0 && (scanning || !home.scan.last_finished));
 
@@ -123,7 +126,7 @@
           {#if home.design?.exists}<button onclick={() => (drawing = true)}>Edit design</button>{/if}
         </div>
         <div class="mapbox card">
-          <NetworkMap graph={home.graph} summary={home.summary} remote={home.remote} open={home.public} {highlight} {selected}
+          <NetworkMap graph={home.graph} summary={home.summary} remote={home.remote} open={home.public} drawn={home.drawn} {highlight} {selected}
                       onselect={(id) => { selected = id; if (id) { focus = null; panel = null; } }} />
         </div>
       </section>
@@ -149,7 +152,15 @@
                      oncloudflare={() => { panel = 'connect-cloudflare'; selected = null; }} />
         {:else if remoteDevice}
           <RemotePanel device={remoteDevice} onclose={() => (selected = null)} onopen={(id) => (selected = id)} onchange={load} />
-        {:else if selected && !/^(ts|cf):/.test(selected)}
+        {:else if drawnItem}
+          <aside class="card drawn">
+            <button class="ghost back" onclick={() => (selected = null)}>‹ Back</button>
+            <h2>{drawnItem.name}</h2>
+            <p class="muted">You added this. Scavenger can't see it on the network.</p>
+            {#if plugged.length}<p><span class="muted">Connected to</span> {plugged.join(', ')}</p>{/if}
+            <button onclick={() => (drawing = true)}>Edit design</button>
+          </aside>
+        {:else if selected && !/^(ts|cf|new):/.test(selected)}
           <Inspector id={selected} onclose={() => (selected = null)}
                      onrouter={() => { panel = 'connect-router'; selected = null; }}
                      onproxmox={() => { panel = 'connect-proxmox'; selected = null; }}
@@ -248,6 +259,7 @@
             border: 1px solid transparent; border-left: 3px solid var(--warn); }
   .design.clean { border-left-color: var(--positive); }
   .design:hover { box-shadow: var(--shadow-pop); }
+  .drawn .back { margin: -8px 0 8px -12px; }
   .step.soon { opacity: 0.85; }
   @media (max-width: 900px) {
     main { display: flex; flex-direction: column; overflow-y: auto; }

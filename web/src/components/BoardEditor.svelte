@@ -7,6 +7,7 @@
   import BoardNetwork from './BoardNetwork.svelte';
   import { api } from '../lib/api.js';
   import * as G from '../lib/board.js';
+  import { speed } from '../lib/layout.js';
   import { CATEGORY, iconPath, label } from '../lib/devices.js';
 
   let { onclose, onsaved } = $props();
@@ -16,7 +17,7 @@
   const KINDS = ['network', 'switch', 'access_point', 'router', 'server', 'nas', 'computer', 'camera', 'iot_other'];
   const kindName = (k) => (k === 'network' ? 'Network' : k === 'access_point' ? 'Wi-Fi' : label(k));
   const ROLE = { main: 'Everyday devices', servers: 'Servers', iot: 'Smart devices', guest: 'Guests', management: 'Management', other: 'Other' };
-  const JOINS = ['switch', 'access_point', 'router', 'firewall']; // dropped on a line, these go in between
+  const SPEEDS = [100, 1000, 2500, 5000, 10000];
 
   let board = $state.raw(null); // the one truth; the canvas is drawn from it
   let nodes = $state.raw([]);
@@ -30,19 +31,23 @@
   let link = $state(null);
   let drag = $state(null); // something being dragged from the toolbar
   let canvasEl;
-  const ui = $state({ selected: null, from: null, over: null });
+  const ui = $state({ selected: null, from: null, over: null, join: null });
   setContext('board', ui);
 
   const dirty = $derived(past.length > 0);
   const net = $derived(board?.networks.find((n) => n.id === ui.selected));
   const item = $derived(board?.items.find((i) => i.id === ui.selected));
+  const chosen = $derived(link ? board?.links.find((l) => `l|${l[0]}|${l[1]}` === link) : null);
+  const known = $derived(chosen ? G.measured(board, chosen) : null);
+  const nameOf = (id) => (id === 'internet' ? 'Internet' : (board.items.find((i) => i.id === id) ?? board.networks.find((n) => n.id === id))?.name);
+  const joined = $derived(ui.selected ? board?.links.filter((l) => l.includes(ui.selected)) ?? [] : []);
   const spares = $derived(board ? board.spare.length + board.spare_networks.length : 0);
 
   function draw(b) {
     board = b;
-    const c = G.canvas(b, new Set(nodes.map((n) => n.id)));
+    const c = G.canvas(b, new Set(nodes.map((n) => n.id)), ui.selected);
     nodes = c.nodes;
-    edges = c.edges.map((e) => ({ ...e, class: e.id === link ? 'picked' : '' }));
+    edges = c.edges.map((e) => (e.id === link ? { ...e, class: 'picked' } : e));
   }
   const copy = () => structuredClone(board);
   function change(fn) {
@@ -129,14 +134,23 @@
     });
     clear();
     ui.selected = id;
+    draw(board);
     if (kind === 'network' && !at) {
       const r = G.rect(board, id);
       flow.setCenter(r.x + r.width / 2, r.y + r.height / 2, { zoom: Math.max(0.6, flow.getZoom()), duration: 300 });
     }
   }
   function dropped(b, i, x, y) {
-    const free = JOINS.includes(i.category) && !b.links.some((l) => l.includes(i.id));
+    const onto = G.cardAt(b, i, { x, y });
+    const free = !onto && G.JOINS.includes(i.category) && !b.links.some((l) => l.includes(i.id));
     const on = free ? G.linkAt(b, { x: x + G.W / 2, y: y + G.H / 2 }, i.id) : null;
+    if (onto) { // plugged in: it goes back where it was, or next to what it was dropped on
+      G.connect(b, onto.id, i.id);
+      if (i.x != null) return;
+      if (onto.network) { G.place(b, i, onto.network); return; }
+      G.drop(b, i, x, onto.y + G.H + 70);
+      return;
+    }
     G.drop(b, i, x, y);
     if (on) {
       b.links = b.links.filter((l) => l !== on);
@@ -171,7 +185,9 @@
     if (!drag) return;
     drag = { ...drag, x: e.clientX, y: e.clientY, moved: drag.moved || Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) > 8 };
     const p = over(e);
-    ui.over = p && drag.kind !== 'network' ? G.boxAt(board, p) : null;
+    const card = p && drag.kind !== 'network' ? G.cardAt(board, { category: drag.kind }, { x: p.x - G.W / 2, y: p.y - G.H / 2 }) : null;
+    ui.join = card?.id ?? null;
+    ui.over = p && !card && drag.kind !== 'network' ? G.boxAt(board, p) : null;
   }
   function over(e) {
     const r = canvasEl.getBoundingClientRect();
@@ -183,6 +199,7 @@
     const d = drag;
     drag = null;
     ui.over = null;
+    ui.join = null;
     justDropped = !!d?.moved;
     const p = d?.moved ? over(e) : null;
     if (p) add(d.kind, p);
@@ -200,10 +217,12 @@
   function dragging({ targetNode }) {
     if (!targetNode || targetNode.type !== 'device' || targetNode.id === 'internet') return;
     const p = absolute(targetNode);
-    ui.over = G.boxAt(board, { x: p.x + G.W / 2, y: p.y + G.H / 2 });
+    ui.join = G.cardAt(board, board.items.find((k) => k.id === targetNode.id), p)?.id ?? null;
+    ui.over = ui.join ? null : G.boxAt(board, { x: p.x + G.W / 2, y: p.y + G.H / 2 });
   }
   function moved({ targetNode: n }) {
     ui.over = null;
+    ui.join = null;
     if (!n) return;
     const was = n.type === 'network' ? board.networks.find((k) => k.id === n.id) : n.id === 'internet' ? board.internet : board.items.find((k) => k.id === n.id);
     if (!was || (was.x === n.position.x && was.y === n.position.y)) return;
@@ -222,6 +241,7 @@
       ui.from = null;
       if (id !== from) change((b) => G.connect(b, from, id));
       ui.selected = from;
+      draw(board);
       return;
     }
     clear();
@@ -233,8 +253,13 @@
     link = id;
     draw(board);
   }
-  function blank() {
-    const redraw = link;
+  function setSpeed(v) {
+    const at = board.links.indexOf(chosen);
+    change((b) => { b.links[at] = v ? [...b.links[at].slice(0, 2), v] : b.links[at].slice(0, 2); });
+  }
+  function blank(e) {
+    if (ui.from && e) return; // a missed tap doesn't stop connecting; Cancel does
+    const redraw = link || ui.selected;
     clear();
     if (redraw) draw(board);
   }
@@ -305,7 +330,7 @@
   <div class="tools" role="toolbar" aria-label="Add">
     {#each KINDS as k (k)}
       <button onpointerdown={(e) => press(e, k)} onpointermove={move} onpointerup={release} disabled={!board}
-              onpointercancel={() => { drag = null; ui.over = null; }} onclick={() => tap(k)}>
+              onpointercancel={() => { drag = null; ui.over = null; ui.join = null; }} onclick={() => tap(k)}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d={k === 'network' ? NETWORK : iconPath(k)} /></svg>{kindName(k)}
       </button>
     {/each}
@@ -318,18 +343,23 @@
                 proOptions={{ hideAttribution: true }} nodeDragThreshold={4} zIndexMode="manual"
                 onconnect={(c) => change((b) => G.connect(b, c.source, c.target))}
                 onnodedrag={dragging} onnodedragstop={moved}
-                onnodeclick={({ node }) => pick(node.id)} onedgeclick={({ edge }) => pickLink(edge.id)} onpaneclick={blank}>
+                onnodeclick={({ node }) => pick(node.id)} onedgeclick={({ edge }) => pickLink(edge.id)} onpaneclick={() => blank(true)}>
       <Background gap={24} />
       <Controls showLock={false} />
     </SvelteFlow>
 
     {#if ui.from}
-      <div class="sheet card slim row"><span class="grow">Now choose what to connect it to.</span><button class="small" onclick={() => (ui.from = null)}>Cancel</button></div>
+      <div class="sheet card slim row"><span class="grow">Now choose what to connect it to.</span><button class="small" onclick={() => { ui.from = null; }}>Cancel</button></div>
     {:else if link}
-      <div class="sheet card slim row"><span class="grow">Connection</span><button class="danger" onclick={remove}>Remove</button></div>
+      <div class="sheet card">
+        <h2>{nameOf(chosen?.[0])} – {nameOf(chosen?.[1])}</h2>
+        {#if known}<p class="muted">{speed(known)}, reported by your router</p>
+        {:else}<label class="wide">Speed<select value={chosen?.[2] ?? 0} onchange={(e) => setSpeed(+e.currentTarget.value)}><option value={0}>Not sure</option>{#each [...new Set([...SPEEDS, chosen?.[2]].filter(Boolean))] as m (m)}<option value={m}>{speed(m)}</option>{/each}</select></label>{/if}
+        <div class="row"><span class="grow"></span><button class="danger" onclick={remove}>Remove</button></div>
+      </div>
     {:else if browse && spares}
       <div class="sheet card">
-        <div class="row"><h2 class="grow">Not in your design</h2><button class="ghost" onclick={blank}>Done</button></div>
+        <div class="row"><h2 class="grow">Not in your design</h2><button class="ghost" onclick={() => blank()}>Done</button></div>
         <p class="small muted">On your network today. Tap to add.</p>
         {#each board.spare_networks as n (n.id)}<button class="spare" onclick={() => addSpareNet(n)}>+ {n.name} <span class="muted small">Network</span></button>{/each}
         {#each board.spare as d (d.id)}<button class="spare" onclick={() => addSpare(d)}>+ {d.name} <span class="muted small">{label(d.category)}</span></button>{/each}
@@ -358,6 +388,7 @@
           {:else}<h2>{item.name}</h2>{/if}
           <label class="wide">Network<select value={item.network ?? ''} onchange={(e) => moveTo(e.currentTarget.value)}><option value="">None</option>{#each board.networks as n (n.id)}<option value={n.id}>{n.name}</option>{/each}</select></label>
         {/key}
+        {#if joined.length}<p class="small wide"><span class="muted">Connected to</span> {joined.map((l) => nameOf(l[0] === item.id ? l[1] : l[0])).join(', ')}</p>{/if}
         <div class="row"><button onclick={() => (ui.from = item.id)}>Connect</button><span class="grow"></span><button class="danger" onclick={remove}>Remove</button></div>
       </div>
     {:else if ui.selected === 'internet'}
@@ -398,6 +429,9 @@
   .canvas :global(.svelte-flow__node:hover .svelte-flow__handle), .canvas :global(.node.selected .svelte-flow__handle),
   .canvas :global(.net.selected .svelte-flow__handle) { opacity: 1; }
   .canvas :global(.svelte-flow__edge) { cursor: pointer; }
+  .canvas :global(.svelte-flow__edge-textbg) { fill: var(--bg); }
+  .canvas :global(.svelte-flow__edge-text) { fill: var(--text-2); font-size: 12px; }
+  .canvas :global(.svelte-flow__edge.slow path) { stroke: var(--warn); }
   .canvas :global(.svelte-flow__edge.picked path) { stroke: var(--accent); stroke-width: 3; }
   @media (max-width: 700px) { .sheet { left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; max-height: 55%; gap: 8px; padding: 12px; }
     .sheet:not(.slim):has(select) { display: grid; grid-template-columns: 1fr 1fr; }

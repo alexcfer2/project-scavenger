@@ -93,6 +93,7 @@ class DesignAction(BaseModel):
     action: str = Field(pattern=r"^(add|remove|update|done|ignore)$")
 
 
+Mbit = Annotated[int, Field(ge=1, le=800000)]
 Coord = Annotated[float, Field(ge=-100000, le=100000, allow_inf_nan=False)]
 
 
@@ -120,7 +121,7 @@ class BoardIn(BaseModel):
     version: int
     networks: list[BoardNetwork] = Field(max_length=100)
     items: list[BoardItem] = Field(max_length=2000)
-    links: list[Annotated[list[str], Field(min_length=2, max_length=2)]] = Field(max_length=4000)
+    links: list[tuple[str, str] | tuple[str, str, Mbit]] = Field(max_length=4000)
     internet: Spot
 
 
@@ -300,6 +301,7 @@ def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vaul
             graph = build_graph(s)
             summary = summarise(s, graph)
             design = design_findings(s, graph, summary)
+            d = designs.current(s)
             steps = [st for st in next_steps(graph, connected(), bool(router_state(s).get("tailscale")))
                      if not (st["id"] == "design" and design["exists"])]
             for st in steps:
@@ -307,6 +309,7 @@ def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vaul
                     st["available"] = True
             return {"summary": summary, "insights": insights(s, graph), "next_steps": steps, "graph": graph,
                     "scan": scan_status(), "design": design,
+                    "drawn": d and boards.drawn(s, graph, summary["network_details"], d.data or {}),
                     "remote": remotes.view(s, graph, summary["network_details"]),
                     "public": publics.view(s, graph, summary["network_details"]),
                     "version": {"running": version["running"], "update": version["state"] == "update"}}

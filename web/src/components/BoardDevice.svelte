@@ -8,12 +8,13 @@
     : data.host ? `${data.host.kind ?? 'VM'} on ${data.host.name}` : data.presence === 'absent' ? 'Not seen lately' : label(data.category));
 </script>
 
-<div class="node" class:new={data.new} class:plan={data.status === 'plan'} class:selected={ui.selected === id} class:from={ui.from === id} class:target={ui.from && ui.from !== id}>
+<div class="node" class:new={data.new} class:plan={data.status === 'plan'} class:selected={ui.selected === id} class:from={ui.from === id || ui.join === id} class:target={ui.from && ui.from !== id}>
   {#each ['Top', 'Right', 'Bottom', 'Left'] as p (p)}<Handle type="source" id={p.toLowerCase()} position={Position[p]} />{/each}
   <svg viewBox="0 0 24 24" aria-hidden="true"><path d={iconPath(data.category)} /></svg>
   <div class="text">
+    {#if ui.join === id}<div class="kind">Drop to connect</div>{/if}
     <div class="name" title={data.name}>{data.name}</div>
-    {#if sub}<div class="kind">{sub}</div>{/if}
+    {#if sub && ui.join !== id}<div class="kind">{sub}</div>{/if}
   </div>
 </div>
 
