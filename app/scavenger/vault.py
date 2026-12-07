@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 
+from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 VERSION = b"v1"
@@ -40,9 +41,20 @@ class Vault:
         ct = AESGCM(self._load()).encrypt(nonce, json.dumps(value).encode(), context.encode())
         return (VERSION + b"." + base64.b64encode(nonce + ct)).decode()
 
+    def master_key(self) -> bytes:
+        return self._load()
+
     def decrypt(self, blob: str, context: str) -> dict:
+        return self.open_with(self._load(), blob, context)
+
+    @staticmethod
+    def open_with(key: bytes, blob: str, context: str) -> dict:
+        """Raises ValueError, and only that, when it can't be read."""
         version, _, data = blob.encode().partition(b".")
         if version != VERSION:
             raise ValueError("unknown secret format")
         raw = base64.b64decode(data)
-        return json.loads(AESGCM(self._load()).decrypt(raw[:12], raw[12:], context.encode()))
+        try:
+            return json.loads(AESGCM(key).decrypt(raw[:12], raw[12:], context.encode()))
+        except InvalidTag:
+            raise ValueError("this credential was saved with a different key") from None

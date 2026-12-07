@@ -43,6 +43,8 @@ def normalise_url(url: str) -> str:
     parts = urlsplit(url)
     if parts.scheme not in ("http", "https") or not parts.hostname or parts.path not in ("", "/") or parts.query:
         raise OPNsenseError("Use the address of the OPNsense web interface, like https://router.lan")
+    if parts.scheme == "http":
+        raise OPNsenseError("Use its https:// address. Over http:// the key would cross your network unencrypted.")
     if parts.hostname.startswith("169.254."):
         raise OPNsenseError("That address isn't allowed.")
     return f"{parts.scheme}://{parts.netloc}"

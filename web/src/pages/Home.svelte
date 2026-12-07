@@ -11,6 +11,7 @@
   import ConnectWireguard from '../components/ConnectWireguard.svelte';
   import VpnPanel from '../components/VpnPanel.svelte';
   import HealthPanel from '../components/HealthPanel.svelte';
+  import SecurityPanel from '../components/SecurityPanel.svelte';
   import ConnectNas from '../components/ConnectNas.svelte';
   import ConnectDocker from '../components/ConnectDocker.svelte';
   import VersionPanel from '../components/VersionPanel.svelte';
@@ -127,6 +128,7 @@
           <div class="small muted">Signed in as</div>
           <div class="who">{user.name}</div>
           <button class="ghost" onclick={() => { panel = 'connections'; selected = null; menu = false; }}>Connections</button>
+          <button class="ghost" onclick={() => { panel = 'security'; selected = null; menu = false; }}>Security and backups</button>
           {#if home}<button class="ghost" onclick={() => { panel = 'version'; selected = null; menu = false; }}>Scavenger {home.version.running}{home.version.update ? ' · update available' : ''}</button>{/if}
           <button class="ghost danger" onclick={signOut}>Sign out</button>
         </div>
@@ -169,6 +171,8 @@
       <section class="side" class:needed={selected || panel}>
         {#if panel === 'connections'}
           <Connections connections={home.connections} onclose={() => (panel = null)} onopen={(p) => { dockerFor = null; panel = p; }} />
+        {:else if panel === 'security'}
+          <SecurityPanel onclose={() => (panel = null)} />
         {:else if panel === 'health'}
           <HealthPanel h={health} nodes={home.graph.nodes} onclose={() => (panel = null)} onchange={(v) => { health = v; load(); }} onopen={(id) => { selected = id; panel = null; }} />
         {:else if panel === 'connect-wireguard'}

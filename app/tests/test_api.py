@@ -29,7 +29,7 @@ def claim(client, code):
 def test_nothing_is_readable_before_signing_in(env):
     client, code, _ = env
     assert client.get("/healthz").json() == {"status": "ok"}
-    assert client.get("/api/v1/session").json() == {"claimed": False, "user": None}
+    assert client.get("/api/v1/session").json() == {"claimed": False, "user": None, "https_port": None}
     for path in ("/api/v1/home", "/api/v1/graph", "/api/v1/status", "/api/v1/runs"):
         assert client.get(path).status_code == 401
 
@@ -41,7 +41,7 @@ def test_first_run_claim_needs_the_setup_code(env):
     assert r.status_code == 201
     assert "httponly" in r.headers["set-cookie"].lower() and "samesite=strict" in r.headers["set-cookie"].lower()
     assert not setup.path.exists()  # the code is single-use
-    assert client.get("/api/v1/session").json() == {"claimed": True, "user": {"name": "Alex"}}
+    assert client.get("/api/v1/session").json() == {"claimed": True, "user": {"name": "Alex"}, "https_port": None}
     assert claim(client, code).status_code == 409  # can't claim twice
 
 

@@ -12,15 +12,16 @@ from pathlib import Path
 from typing import Annotated
 
 from fastapi import Cookie, Depends, FastAPI, HTTPException, Request, Response, status
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from . import __version__, api_docker, api_health, api_nas, api_wireguard
+from . import __version__, api_docker, api_health, api_nas, api_security, api_wireguard
 from .auth import COOKIE, Accounts, RateLimiter, SetupCode, password_problem
 from .discovery.scan import Scanner
 from .integrations import cloudflare, nas, opnsense, proxmox, tailscale
+from .limits import BodyLimit
 from .model import apps as docker_apps
 from .model import board as boards
 from .model import design as designs
@@ -42,7 +43,7 @@ from .model.insights import (
     summarise,
 )
 from .model.presence import presence
-from .model.store import Coverage, Entity, Fact, IdentifierRow, Integration, Run, User, now
+from .model.store import Coverage, Entity, Fact, IdentifierRow, Integration, Run, Setting, User, now
 from .monitor import Monitor
 from .updates import Updates
 from .vault import Vault
@@ -225,13 +226,19 @@ def hosted_guests(s, host_id: str) -> list[dict]:  # noqa: ANN001
 def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vault: Vault | None = None,
                opnsense_transport=None, proxmox_transport=None, tailscale_transport=None,  # noqa: ANN001
                cloudflare_transport=None, docker_transport=None, nas_reader=nas.read, wireguard_transport=None,  # noqa: ANN001  (test hooks: httpx transports)
-               updates: Updates | None = None, monitor: Monitor | None = None) -> FastAPI:
+               updates: Updates | None = None, monitor: Monitor | None = None, https_port: int | None = None,
+               again=api_security.restart) -> FastAPI:  # noqa: ANN001
     app = FastAPI(title="Scavenger", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
     sessions = scanner.engine.sessions
     accounts = Accounts(sessions)
     updates = updates or Updates(sessions)
     monitor = monitor or Monitor(scanner.engine)
     limiter = RateLimiter()
+    accounts.prune()
+    with sessions() as s:
+        row = s.get(Setting, "security")
+        secure = {"port": https_port, "only": bool(row and row.value.get("https_only"))}
+    app.state.secure = secure
 
     def client(request: Request) -> str:
         return request.client.host if request.client else "unknown"
@@ -250,6 +257,11 @@ def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vaul
 
     @app.middleware("http")
     async def guard(request: Request, call_next):  # noqa: ANN001, ANN202
+        # If you asked for it: only the secure address. Not enforced if that isn't running, or nobody could get in.
+        if secure["only"] and secure["port"] and request.url.scheme == "http" and request.url.path != "/healthz":
+            if request.method == "GET" and not request.url.path.startswith("/api/"):
+                return RedirectResponse(f"https://{request.url.hostname}:{secure['port']}/", 307)
+            return JSONResponse({"detail": "Use the secure address."}, status_code=403)
         # State-changing requests must come from this site (with SameSite=Strict cookies, this stops CSRF).
         origin = request.headers.get("origin")
         if request.method not in ("GET", "HEAD", "OPTIONS") and origin is not None:
@@ -265,7 +277,13 @@ def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vaul
         resp.headers["X-Frame-Options"] = "DENY"
         if request.url.path.startswith("/api/"):
             resp.headers["Cache-Control"] = "no-store"
+        elif not request.url.path.startswith("/assets/"):
+            resp.headers["Cache-Control"] = "no-cache"  # a new version shows up without reloading twice
         return resp
+
+    app.add_middleware(BodyLimit)
+    api_security.add_routes(app, scanner, accounts, limiter, setup, vault, secure, client, current_user, set_cookie,
+                            again)
 
     # ---- health and session ---------------------------------------------------------------------------
     @app.get("/healthz")
@@ -275,17 +293,17 @@ def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vaul
     @app.get("/api/v1/session")
     def get_session(scavenger_session: Annotated[str | None, Cookie()] = None) -> dict:
         user = accounts.user_for(scavenger_session)
-        return {"claimed": accounts.has_users(), "user": {"name": user.name} if user else None}
+        return {"claimed": accounts.has_users(), "user": {"name": user.name} if user else None,
+                "https_port": secure["port"]}
 
     @app.post("/api/v1/setup", status_code=201)
     def do_setup(body: SetupIn, request: Request, response: Response) -> dict:
         key = client(request)
-        if limiter.blocked(key):
-            raise HTTPException(429, "Too many attempts. Wait a minute and try again.")
         if accounts.has_users():
             raise HTTPException(409, "Scavenger is already set up. Sign in instead.")
+        if not limiter.attempt(key):
+            raise HTTPException(429, "Too many attempts. Wait a minute and try again.")
         if not setup.check(body.code):
-            limiter.fail(key)
             raise HTTPException(403, "That setup code isn't right. Copy it from the container log.")
         if problem := password_problem(body.password):
             raise HTTPException(422, problem)
@@ -298,11 +316,10 @@ def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vaul
     @app.post("/api/v1/login")
     def login(body: LoginIn, request: Request, response: Response) -> dict:
         key = client(request)
-        if limiter.blocked(key):
+        if not limiter.attempt(key):
             raise HTTPException(429, "Too many attempts. Wait a minute and try again.")
         user = accounts.verify(body.username, body.password)
         if user is None:
-            limiter.fail(key)
             raise HTTPException(401, "Wrong username or password.")
         limiter.reset(key)
         set_cookie(request, response, accounts.start_session(user.id))

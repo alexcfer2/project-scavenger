@@ -22,8 +22,8 @@ COPY web/ ./
 RUN npm run build
 
 FROM base AS deps
-COPY app/pyproject.toml ./
-RUN mkdir scavenger && pip install . && pip uninstall -y scavenger && rm -rf scavenger build
+COPY app/pyproject.toml app/constraints.txt ./
+RUN mkdir scavenger && pip install -c constraints.txt . && pip uninstall -y scavenger && rm -rf scavenger build
 
 FROM deps AS dev
 RUN mkdir scavenger && pip install -e ".[dev]" && rm -rf scavenger
@@ -48,7 +48,7 @@ COPY --from=web /web/dist ./scavenger/web
 RUN pip install --no-deps . && rm -rf build && mkdir -p /data && chown scavenger:scavenger /data
 USER scavenger
 VOLUME ["/data"]
-EXPOSE 8088
+EXPOSE 8088 8089
 HEALTHCHECK --interval=60s --timeout=5s --start-period=30s --retries=3 \
   CMD python -c "import os,urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.environ.get(\"SCAVENGER_PORT\",\"8088\")}/healthz', timeout=3)"
 CMD ["python", "-m", "scavenger"]

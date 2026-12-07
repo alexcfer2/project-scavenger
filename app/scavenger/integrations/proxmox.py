@@ -37,6 +37,9 @@ class Client:
         try:
             self.url = normalise_url(url if re.search(r":\d+", url) else url.rstrip("/") + ":8006")
         except _Base as e:
+            if "unencrypted" in str(e):
+                raise ProxmoxError("Use its https:// address. Over http:// the token would cross your network "
+                                   "unencrypted.") from e
             raise ProxmoxError("Use the address of the Proxmox web interface, like https://proxmox.lan:8006") from e
         self.cert_pem = cert_pem
         self.first = cert_pem is None

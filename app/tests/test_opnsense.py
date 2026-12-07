@@ -76,10 +76,10 @@ def test_vault_encrypts_with_a_separate_key_file(tmp_path):
 def test_connect_checks_permissions_and_stores_the_key_encrypted(client):
     before = client.get("/api/v1/home").json()["next_steps"]
     assert next(s for s in before if s["id"] == "connect-router")["available"] is True
-    r = client.post("/api/v1/integrations/opnsense", json={"url": "http://router.test", "key": KEY, "secret": SECRET})
+    r = client.post("/api/v1/integrations/opnsense", json={"url": "https://router.test", "key": KEY, "secret": SECRET})
     assert r.status_code == 200, r.text
     st = r.json()
-    assert st["connected"] and st["url"] == "http://router.test"
+    assert st["connected"] and st["url"] == "https://router.test"
     caps = {k: v["status"] for k, v in st["capabilities"].items()}
     assert caps == {"arp": "ok", "interfaces": "ok", "gateways": "forbidden", "system": "unavailable", "leases": "ok"}
     assert st["capabilities"]["gateways"]["privilege"] == "Status: Gateways"  # tells the user what to add
@@ -93,13 +93,13 @@ def test_connect_checks_permissions_and_stores_the_key_encrypted(client):
 
 
 def test_wrong_key_is_explained_and_nothing_is_stored(client):
-    r = client.post("/api/v1/integrations/opnsense", json={"url": "http://router.test", "key": "x", "secret": "y"})
+    r = client.post("/api/v1/integrations/opnsense", json={"url": "https://router.test", "key": "x", "secret": "y"})
     assert r.status_code == 400 and "didn't accept the key" in r.json()["detail"]
     assert client.get("/api/v1/integrations/opnsense").json()["connected"] is False
 
 
 def test_disconnect_forgets_the_key(client):
-    client.post("/api/v1/integrations/opnsense", json={"url": "http://router.test", "key": KEY, "secret": SECRET})
+    client.post("/api/v1/integrations/opnsense", json={"url": "https://router.test", "key": KEY, "secret": SECRET})
     assert client.delete("/api/v1/integrations/opnsense").json() == {"connected": False}
     with client.sessions() as s:
         assert s.scalars(select(Integration)).first() is None
@@ -176,7 +176,7 @@ def test_expired_pinned_certificate_is_still_trusted_but_others_are_not(tmp_path
 
 
 def test_check_again_uses_the_stored_key(client):
-    client.post("/api/v1/integrations/opnsense", json={"url": "http://router.test", "key": KEY, "secret": SECRET})
+    client.post("/api/v1/integrations/opnsense", json={"url": "https://router.test", "key": KEY, "secret": SECRET})
     r = client.post("/api/v1/integrations/opnsense/check")
     assert r.status_code == 200 and r.json()["capabilities"]["arp"]["status"] == "ok"
     assert r.json()["capabilities"]["arp"]["path"] == "/api/diagnostics/interface/get_arp"
@@ -226,10 +226,10 @@ def test_router_sync_adds_vlans_devices_and_the_internet_link(tmp_path):
     sc = make_scanner(net)
     vault = Vault(tmp_path / "master.key")
     transport = httpx.MockTransport(fake_router)
-    client = opnsense.Client("http://router.test", KEY, SECRET, transport=transport)
+    client = opnsense.Client("https://router.test", KEY, SECRET, transport=transport)
     caps = client.check().capabilities
     with sc.engine.sessions.begin() as s:
-        s.add(Integration(kind="opnsense", url="http://router.test", capabilities=caps,
+        s.add(Integration(kind="opnsense", url="https://router.test", capabilities=caps,
                           secret=vault.encrypt({"key": KEY, "secret": SECRET}, "opnsense")))
     checked = []
 
@@ -290,9 +290,9 @@ def test_a_quiet_device_behind_the_router_is_never_called_gone(tmp_path, monkeyp
     sc = make_scanner(net)
     vault = Vault(tmp_path / "master.key")
     transport = httpx.MockTransport(fake_router)
-    caps = opnsense.Client("http://router.test", KEY, SECRET, transport=transport).check().capabilities
+    caps = opnsense.Client("https://router.test", KEY, SECRET, transport=transport).check().capabilities
     with sc.engine.sessions.begin() as s:
-        s.add(Integration(kind="opnsense", url="http://router.test", capabilities=caps,
+        s.add(Integration(kind="opnsense", url="https://router.test", capabilities=caps,
                           secret=vault.encrypt({"key": KEY, "secret": SECRET}, "opnsense")))
     from scavenger.discovery.scan import Scanner
     scanner = Scanner(sc.config, sc.engine, segments=lambda: [SEG], arp=net.arp, tcp=net.tcp, mdns=net.mdns,
@@ -326,10 +326,10 @@ def test_old_duplicates_of_the_router_are_folded_into_it(tmp_path):
                                   kind=Kind.HOST_SEEN)])  # how an earlier version recorded the router on IOT
     vault = Vault(tmp_path / "master.key")
     transport = httpx.MockTransport(fake_router)
-    caps = opnsense.Client("http://router.test", KEY, SECRET, transport=transport).check().capabilities
+    caps = opnsense.Client("https://router.test", KEY, SECRET, transport=transport).check().capabilities
     with sc.engine.sessions.begin() as s:
         assert [n for n in build_graph(s)["nodes"] if n["name"] == "10.30.0.1"]
-        s.add(Integration(kind="opnsense", url="http://router.test", capabilities=caps,
+        s.add(Integration(kind="opnsense", url="https://router.test", capabilities=caps,
                           secret=vault.encrypt({"key": KEY, "secret": SECRET}, "opnsense")))
     sc.engine.start_run("r2")
     router_sync.sync(sc.engine, vault, "r2", {str(SEG.network): SEG.scope_id}, transport)

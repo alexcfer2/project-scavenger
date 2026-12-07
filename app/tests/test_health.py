@@ -185,3 +185,10 @@ def test_a_test_through_the_router_is_never_put_down_to_the_router(env, monkeypa
     other = next(n["id"] for n in nodes if n["id"] not in (router, env.pve))
     assert test(entity_id=other)["device"]["name"] == "pve1"  # the network knows better
     assert env.patch("/api/v1/speed/9999", json={"entity_id": env.pve}).status_code == 404
+
+
+def test_phones_nap(env):
+    put(env, env.pve, *[(i / 4, 9, 5, 200.0) for i in range(1, 20)])
+    with env.sc.engine.sessions() as s:
+        got = health.view(s, {"nodes": [{"id": env.pve, "name": "x", "category": "phone"}]})[env.pve]
+    assert got["state"] == "good" and look(env, env.pve)["state"] == "poor"

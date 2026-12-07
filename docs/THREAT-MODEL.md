@@ -127,6 +127,19 @@ covered where they touch the app.
 - Unique, revocable token per probe; outbound HTTPS to the main instance only; the main instance validates
   every observation's scope against what that probe is allowed to report.
 
+### 4.11 Review of 2026-12-07 (version 0.11.0)
+Found by attacking a running copy, and fixed, each with a test:
+- Many wrong passwords sent at once got past the limit of five a minute (17 of 60 were tried). Tries now count first.
+- Anyone could send requests of any size before signing in. They're refused above 2 MB, before anything reads them.
+- Sign-in was only ever unencrypted. HTTPS now runs beside it (port 8089), and can be made the only way in.
+- A router or Proxmox address starting with http:// would have sent its key unencrypted. Refused.
+- There was no way to change a password or sign other browsers out. There is now.
+- Files in the data folder were readable by other users of the same machine. Now only by Scavenger.
+
+Known limits: browsers share cookies between ports, so over plain HTTP another app on the same machine's address could
+see Scavenger's sign-in cookie (over HTTPS it can't). Speed tests, wg-easy's status and Docker's app list cross the home
+network unencrypted unless stated otherwise on their own pages.
+
 ## 5. Out of scope (stated in the docs)
 
 - Protecting against an attacker who already controls the Docker host.

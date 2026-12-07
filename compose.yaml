@@ -32,6 +32,7 @@ services:
       TZ: ${TZ:-UTC}
       # Everything below is optional; the defaults work.
       SCAVENGER_PORT: ${SCAVENGER_PORT:-8088}
+      # SCAVENGER_HTTPS_PORT: "8089"          # the encrypted address; 0 switches it off
       SCAVENGER_INTERVAL_MINUTES: ${SCAVENGER_INTERVAL_MINUTES:-60}
       # SCAVENGER_SUBNETS: "10.0.0.0/24"       # default: the networks this machine is on
       # SCAVENGER_RATE_PPS: "200"              # ARP packets per second (gentle)

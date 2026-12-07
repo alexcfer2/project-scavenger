@@ -22,6 +22,7 @@ def _int(name: str, default: int, lo: int, hi: int) -> int:
 class Config:
     data_dir: Path = Path("/data")
     port: int = 8088
+    https_port: int = 8089  # 0: no HTTPS
     interval_minutes: int = 60
     rate_pps: int = 200
     max_hosts: int = 4096
@@ -46,6 +47,7 @@ def from_env() -> Config:
     return Config(
         data_dir=Path(os.environ.get("SCAVENGER_DATA", "/data")),
         port=_int("SCAVENGER_PORT", 8088, 1, 65535),
+        https_port=_int("SCAVENGER_HTTPS_PORT", 8089, 0, 65535),
         interval_minutes=_int("SCAVENGER_INTERVAL_MINUTES", 60, 5, 1440),
         rate_pps=_int("SCAVENGER_RATE_PPS", 200, 1, 1000),
         max_hosts=_int("SCAVENGER_MAX_HOSTS", 4096, 4, 65536),

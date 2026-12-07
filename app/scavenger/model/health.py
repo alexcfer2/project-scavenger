@@ -12,6 +12,7 @@ from .store import PingBucket, now
 RECENT, USUAL = timedelta(hours=6), timedelta(days=7)
 OFF_AFTER = timedelta(minutes=30)
 ALWAYS_ON = {"router", "firewall", "switch", "access_point", "hypervisor", "nas", "server", "camera"}
+SLEEPS = {"phone", "tablet"}  # they nap to save battery, so missed pings mean nothing
 LOSS, BAD_LOSS = 5.0, 15.0
 
 
@@ -38,6 +39,8 @@ def view(s: Session, graph: dict, at: datetime | None = None) -> dict[str, dict]
         state, why = "good", None
         if last - last_ok >= OFF_AFTER:
             state, why = "off", "stopped answering"
+        elif n["category"] in SLEEPS:
+            pass
         elif sent >= 30 and loss >= LOSS:
             state, why = "poor" if loss >= BAD_LOSS else "fair", "dropping"
         elif ms and last - first > timedelta(days=2) and ms > max(3 * usual, usual + 30):
@@ -73,5 +76,5 @@ def notable(v: dict[str, dict], graph: dict) -> dict[str, list[dict]]:
     nodes = {n["id"]: n for n in graph["nodes"]}
     off = [nodes[e] for e, h in v.items() if h["state"] == "off" and nodes[e]["category"] in ALWAYS_ON]
     bad = [nodes[e] for e, h in v.items() if h["why"] == "dropping"
-           and nodes[e]["category"] not in ("phone", "tablet", "unknown")]
+           and nodes[e]["category"] != "unknown"]
     return {"off": off, "bad": sorted(bad, key=lambda n: -v[n["id"]]["loss"])}

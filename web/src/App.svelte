@@ -18,7 +18,7 @@
 {:else if !session.claimed}
   <Setup ondone={refresh} />
 {:else if !session.user}
-  <Login onlogin={refresh} />
+  <Login onlogin={refresh} securePort={session.https_port} />
 {:else}
   <Home user={session.user} onlogout={refresh} />
 {/if}

@@ -1,6 +1,7 @@
 <script>
   import { api } from '../lib/api.js';
-  let { onlogin } = $props();
+  let { onlogin, securePort = null } = $props();
+  const plain = location.protocol === 'http:';
   let username = $state('');
   let password = $state('');
   let error = $state('');
@@ -38,6 +39,7 @@
     </div>
     {#if error}<p class="error">{error}</p>{/if}
     <button class="primary" disabled={busy || !username || !password}>Sign in</button>
+    {#if plain && securePort}<p class="small muted">Not encrypted. <a href={`https://${location.hostname}:${securePort}/`}>Use the secure address</a></p>{/if}
   </form>
 </div>
 

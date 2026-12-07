@@ -10,7 +10,7 @@ from pathlib import Path
 
 import uvicorn
 
-from . import __version__
+from . import __version__, backup, https
 from .api import create_app
 from .auth import Accounts, SetupCode
 from .config import from_env
@@ -28,7 +28,14 @@ def main() -> None:
     logging.getLogger("httpx").setLevel(logging.WARNING)  # it logs every address it fetches
     log = logging.getLogger("scavenger")
     cfg = from_env()
+    os.umask(0o077)  # what Scavenger saves is for Scavenger's eyes only
     cfg.data_dir.mkdir(parents=True, exist_ok=True)
+    for p in (cfg.data_dir, *cfg.data_dir.glob("*.db*")):
+        try:
+            p.chmod(0o700 if p.is_dir() else 0o600)
+        except OSError:
+            pass  # someone else's folder: leave it
+    backup.apply_pending(cfg.data_dir)
     engine = Engine(open_store(cfg.db_url))
     key_file = os.environ.get("SCAVENGER_MASTER_KEY_FILE") or str(cfg.data_dir / "keys" / "master.key")
     vault = Vault(Path(key_file))
@@ -46,7 +53,9 @@ def main() -> None:
 
     updates = Updates(engine.sessions)
     monitor = Monitor(engine)
-    app = create_app(scanner, setup, vault=vault, updates=updates, monitor=monitor)
+    app = create_app(scanner, setup, vault=vault, updates=updates, monitor=monitor, https_port=cfg.https_port or None)
+    secure = https.prepare(app, cfg.data_dir / "keys", cfg.https_port) if cfg.https_port else None
+    app.state.secure["port"] = cfg.https_port if secure else None
 
     @asynccontextmanager
     async def lifespan(_app):  # noqa: ANN001, ANN202
@@ -57,7 +66,19 @@ def main() -> None:
             task.cancel()
 
     app.router.lifespan_context = lifespan
-    uvicorn.run(app, host="0.0.0.0", port=cfg.port, log_level="warning", proxy_headers=False)  # noqa: S104
+    uvicorn_main = uvicorn.Server(uvicorn.Config(app, host="0.0.0.0", port=cfg.port, log_level="warning",  # noqa: S104
+                                                 proxy_headers=False, timeout_graceful_shutdown=5))
+
+    async def serve() -> None:
+        side = None
+        if secure:
+            side = asyncio.create_task(secure[0].serve(sockets=[secure[1]]))
+        await uvicorn_main.serve()
+        if side:
+            secure[0].should_exit = True
+            await side
+
+    asyncio.run(serve())
 
 
 if __name__ == "__main__":

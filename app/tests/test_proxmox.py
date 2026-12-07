@@ -77,7 +77,7 @@ def test_nic_config_is_parsed():
 
 def test_wrong_token_is_explained(env):
     c, _ = env
-    r = c.post("/api/v1/integrations/proxmox", json={"url": "http://pve.test:8006", "token_id": TOKEN, "secret": "no"})
+    r = c.post("/api/v1/integrations/proxmox", json={"url": "https://pve.test:8006", "token_id": TOKEN, "secret": "no"})
     assert r.status_code == 400 and "didn't accept the token" in r.json()["detail"]
 
 
@@ -85,7 +85,7 @@ def test_connect_places_guests_on_their_host(env):
     c, sc = env
     steps = [s["id"] for s in c.get("/api/v1/home").json()["next_steps"]]
     assert "connect-proxmox" in steps
-    r = c.post("/api/v1/integrations/proxmox", json={"url": "http://pve.test:8006", "token_id": TOKEN,
+    r = c.post("/api/v1/integrations/proxmox", json={"url": "https://pve.test:8006", "token_id": TOKEN,
                                                      "secret": SECRET})
     assert r.status_code == 200, r.text
     assert SECRET not in r.text
@@ -109,7 +109,7 @@ def test_connect_places_guests_on_their_host(env):
 def test_a_token_without_permissions_is_explained(env, monkeypatch):
     c, _ = env
     monkeypatch.setitem(API, "/api2/json/access/permissions", {})
-    r = c.post("/api/v1/integrations/proxmox", json={"url": "http://pve.test:8006", "token_id": TOKEN,
+    r = c.post("/api/v1/integrations/proxmox", json={"url": "https://pve.test:8006", "token_id": TOKEN,
                                                      "secret": SECRET})
     assert r.status_code == 400 and "no permissions" in r.json()["detail"]
 
@@ -117,7 +117,7 @@ def test_a_token_without_permissions_is_explained(env, monkeypatch):
 def test_a_node_first_seen_without_its_network_still_merges_with_the_scanned_device(env, monkeypatch):
     c, sc = env
     monkeypatch.setitem(API, "/api2/json/nodes/pve1/network", None)  # first sync: network not readable yet
-    c.post("/api/v1/integrations/proxmox", json={"url": "http://pve.test:8006", "token_id": TOKEN, "secret": SECRET})
+    c.post("/api/v1/integrations/proxmox", json={"url": "https://pve.test:8006", "token_id": TOKEN, "secret": SECRET})
     asyncio.run(sc.run_once())
     with sc.engine.sessions.begin() as s:
         assert len([n for n in build_graph(s)["nodes"] if n["category"] == "hypervisor"]) == 2  # not matched yet

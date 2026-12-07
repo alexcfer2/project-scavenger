@@ -1,5 +1,6 @@
 <script>
   import { api } from '../lib/api.js';
+  import { restore } from '../lib/restore.js';
   let { ondone } = $props();
 
   let step = $state(1);
@@ -9,6 +10,15 @@
   let password = $state('');
   let error = $state('');
   let busy = $state(false);
+  let file = $state(null);
+  let passphrase = $state('');
+  async function bringBack(e) {
+    e.preventDefault();
+    busy = true;
+    error = '';
+    try { await restore(file, { passphrase, code: code.trim() }, code.trim()); } catch (err) { error = err.message; }
+    busy = false;
+  }
   const command = 'docker logs scavenger 2>&1 | grep "Setup code"';
 
   function next(e) {
@@ -49,6 +59,22 @@
       </div>
       {#if error}<p class="error">{error}</p>{/if}
       <button class="primary" disabled={!code.trim()}>Continue</button>
+      <button type="button" class="ghost" disabled={!code.trim()} onclick={() => { error = ''; step = 3; }}>Restore from a backup instead</button>
+    </form>
+  {:else if step === 3}
+    <form class="card stack" onsubmit={bringBack}>
+      <div>
+        <h1>Restore a backup</h1>
+        <p class="muted">Everything comes back as it was, including your account.</p>
+      </div>
+      <input type="file" accept=".scavenger" aria-label="Backup file" onchange={(e) => (file = e.currentTarget.files[0])} />
+      <div>
+        <label for="rph">The file's passphrase</label>
+        <input id="rph" type="password" bind:value={passphrase} autocomplete="off" />
+      </div>
+      {#if error}<p class="error">{error}</p>{/if}
+      <button class="primary" disabled={busy || !file || !passphrase}>{busy ? 'Restoring…' : 'Restore'}</button>
+      <button type="button" class="ghost" onclick={() => (step = 1)}>Back</button>
     </form>
   {:else}
     <form class="card stack" onsubmit={create}>

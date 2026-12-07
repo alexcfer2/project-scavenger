@@ -32,7 +32,7 @@ def test_a_proxmox_machines_ports_are_on_the_map(env, monkeypatch):  # noqa: F81
     monkeypatch.setitem(API, path, [{"iface": "enp1s0", "type": "eth"}, {"iface": "enp2s0", "type": "eth"},
                                     {"iface": "vmbr0", "type": "bridge", "address": "10.20.0.10",
                                      "bridge_ports": "enp1s0"}])
-    c.post("/api/v1/integrations/proxmox", json={"url": "http://pve.test:8006", "token_id": TOKEN, "secret": SECRET})
+    c.post("/api/v1/integrations/proxmox", json={"url": "https://pve.test:8006", "token_id": TOKEN, "secret": SECRET})
     asyncio.run(sc.run_once())
     home = c.get("/api/v1/home").json()
     pve = next(n["id"] for n in home["graph"]["nodes"] if n["name"] == "pve1")
