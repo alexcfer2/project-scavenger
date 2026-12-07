@@ -25,6 +25,8 @@ export const label = (c) => CATEGORY[c] ?? 'Device';
 
 const P = {
   router: 'M4 15h16v4H4zM7 17h.01M11 17h.01M8 15l-2-6M16 15l2-6M9 7a4 4 0 0 1 6 0M6.5 4.5a8 8 0 0 1 11 0',
+  switch: 'M3 8h18v8H3zM7 12h.01M10.5 12h.01M14 12h.01M17.5 12h.01',
+  access_point: 'M12 14h.01M9 11a4.5 4.5 0 0 1 6 0M6 7.5a9 9 0 0 1 12 0M7 18h10',
   server: 'M5 4h14v6H5zM5 14h14v6H5zM8 7h.01M8 17h.01',
   hypervisor: 'M4 4h16v16H4zM8 8h3v3H8zM13 8h3v3h-3zM8 13h3v3H8zM13 13h3v3h-3z',
   nas: 'M6 3h12v18H6zM9 7h6M9 11h6M12 17h.01',
@@ -38,7 +40,7 @@ const P = {
   unknown: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01',
   internet: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c2.5 2.7 2.5 15.3 0 18M12 3c-2.5 2.7-2.5 15.3 0 18',
 };
-const ALIAS = { firewall: 'router', switch: 'router', access_point: 'router', smart_plug_switch: 'iot_other',
+const ALIAS = { firewall: 'router', smart_plug_switch: 'iot_other',
   sensor_hub: 'iot_other', speaker_assistant: 'iot_other', game_console: 'tv_media' };
 
 export const iconPath = (c) => P[c] ?? P[ALIAS[c]] ?? P.unknown;

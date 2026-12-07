@@ -2,16 +2,16 @@
   // "Design how you want it": start from today's network, say what each network is for, pick rules,
   // and act on the differences Scavenger finds.
   import { api } from '../lib/api.js';
-  let { onclose, onchange, onfocus } = $props();
+  let { onclose, onchange, onfocus, onedit } = $props();
 
   let d = $state(null);
   let busy = $state(false);
   let error = $state('');
   const ROLE = { main: 'Everyday devices', servers: 'Servers', iot: 'Smart devices', guest: 'Guests',
     management: 'Management', other: 'Other' };
-  const ACTION = { add: 'Add to my design', remove: 'Remove from my design', update: 'Update my design',
+  const ACTION = { add: 'Add to my design', remove: 'Remove from my design', update: 'Update my design', done: "It's done",
     ignore: 'Ignore' };
-  const STATE = { missing: 'Missing', unexpected: 'New', misplaced: 'Moved', rule: 'Rule', unknown: "Can't check" };
+  const STATE = { missing: 'Missing', unexpected: 'New', misplaced: 'Moved', rule: 'Rule', unknown: "Can't check", plan: 'To do' };
 
   async function load() { d = await api('/design'); }
   $effect(() => { load().catch((e) => (error = e.message)); });
@@ -22,7 +22,10 @@
     try { d = await fn(); onchange?.(); } catch (e) { error = e.message; }
     busy = false;
   }
-  const adopt = () => run(() => api('/design/adopt', { method: 'POST' }));
+  const adopt = async () => {
+    await run(() => api('/design/adopt', { method: 'POST' }));
+    if (d?.exists) onedit?.();
+  };
   const setRole = (scope, role) => run(() => api('/design', { method: 'PATCH', body: { roles: { [scope]: role } } }));
   const setRule = (id, on) => run(() => api('/design', { method: 'PATCH', body: { rules: { [id]: on } } }));
   const act = (key, action) => run(() => api('/design/act', { method: 'POST', body: { key, action } }));
@@ -38,8 +41,9 @@
     <p class="muted">Tell Scavenger how your network should be, and it will tell you whenever reality drifts: a
       device goes missing, a new one appears, something ends up on the wrong network, or a rule is broken.</p>
     <button class="primary wide" onclick={adopt} disabled={busy}>Use my current network as the start</button>
-    <p class="small faint">You can change anything afterwards. Every change is saved as a new version.</p>
+    <p class="small faint">Next, you can move, add, connect and remove things. Every change is saved as a new version.</p>
   {:else}
+    <button class="primary wide" onclick={onedit}>Edit on the drawing board</button>
     <h3>Differences</h3>
     {#if !d.findings.length}
       <p class="ok">✓ Your network matches your design.</p>
@@ -97,6 +101,7 @@
   .finding { border: 1px solid var(--line); border-radius: var(--r); padding: 10px 12px; }
   .finding.missing, .finding.rule { border-left: 3px solid var(--negative); }
   .finding.unexpected, .finding.misplaced { border-left: 3px solid var(--warn); }
+  .finding.plan { border-left: 3px solid var(--accent); }
   .finding.unknown { border-left: 3px dashed var(--text-3); }
   .what { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 0; text-align: left;
           color: inherit; width: 100%; }

@@ -12,6 +12,7 @@
   import RemotePanel from '../components/RemotePanel.svelte';
   import ConnectProxmox from '../components/ConnectProxmox.svelte';
   import EditDevice from '../components/EditDevice.svelte';
+  import DesignBoard from '../components/DesignBoard.svelte';
   import DesignPanel from '../components/DesignPanel.svelte';
 
   let { user, onlogout } = $props();
@@ -23,6 +24,7 @@
   let menu = $state(false);
   let panel = $state(null); // e.g. 'connect-router'
   let editIds = $state([]); // devices being named
+  let drawing = $state(false); // the drawing board is open
   let timer;
 
   const highlight = $derived(new Set(focus?.entities ?? []));
@@ -111,13 +113,14 @@
       <section class="mapcol">
         <div class="summary">
           <div class="big">{home.summary.devices}</div>
-          <div>
+          <div class="grow">
             <div><strong>devices on your {home.summary.networks.length > 1 ? `${home.summary.networks.length} networks` : 'network'}</strong></div>
             <div class="muted small">
               {home.summary.unknown ? `${home.summary.identified} identified, ${home.summary.unknown} not yet` : 'All identified'}
               {scanning ? '· scanning now…' : home.scan.last_finished ? `· checked ${ago(home.scan.last_finished)}` : ''}
             </div>
           </div>
+          {#if home.design?.exists}<button onclick={() => (drawing = true)}>Edit design</button>{/if}
         </div>
         <div class="mapbox card">
           <NetworkMap graph={home.graph} summary={home.summary} remote={home.remote} open={home.public} {highlight} {selected}
@@ -136,8 +139,8 @@
           <ConnectCloudflare nodes={home.graph.nodes} onclose={() => (panel = null)} onchange={load} onopen={(id) => { selected = id; panel = null; }} />
         {:else if panel === 'version'}
           <VersionPanel onclose={() => (panel = null)} onchange={load} />
-        {:else if panel === 'design'}
-          <DesignPanel onclose={() => (panel = null)} onchange={load} onfocus={(f) => { focus = f; }} />
+        {:else if panel === 'design' && !drawing}
+          <DesignPanel onclose={() => (panel = null)} onchange={load} onfocus={(f) => { focus = f; }} onedit={() => (drawing = true)} />
         {:else if panel === 'edit'}
           <EditDevice ids={editIds} onclose={() => (panel = null)} onchange={load} />
         {:else if door}
@@ -194,6 +197,10 @@
     </main>
   {/if}
 </div>
+
+{#if drawing}
+  <DesignBoard onclose={() => { drawing = false; load(); }} onsaved={() => { drawing = false; panel = 'design'; selected = null; load(); }} />
+{/if}
 
 <style>
   .app { height: 100%; display: flex; flex-direction: column; }

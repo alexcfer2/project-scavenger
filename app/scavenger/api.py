@@ -21,6 +21,7 @@ from . import __version__
 from .auth import COOKIE, Accounts, RateLimiter, SetupCode, password_problem
 from .discovery.scan import Scanner
 from .integrations import cloudflare, opnsense, proxmox, tailscale
+from .model import board as boards
 from .model import design as designs
 from .model import public as publics
 from .model import remote as remotes
@@ -89,7 +90,38 @@ class DesignPatch(BaseModel):
 
 class DesignAction(BaseModel):
     key: str = Field(max_length=120)
-    action: str = Field(pattern=r"^(add|remove|update|ignore)$")
+    action: str = Field(pattern=r"^(add|remove|update|done|ignore)$")
+
+
+Coord = Annotated[float, Field(ge=-100000, le=100000, allow_inf_nan=False)]
+
+
+class Spot(BaseModel):
+    x: Coord
+    y: Coord
+
+
+class BoardNetwork(Spot):
+    id: str = Field(max_length=120)
+    name: str = Field(default="", max_length=60)
+    vlan: int | None = Field(default=None, ge=1, le=4094)
+    role: str = Field(default="other", max_length=20)
+
+
+class BoardItem(Spot):
+    id: str = Field(max_length=60)
+    name: str = Field(default="", max_length=60)
+    category: str = Field(default="unknown", max_length=40)
+    network: str | None = Field(default=None, max_length=120)
+    status: str = Field(default="have", pattern=r"^(have|plan)$")
+
+
+class BoardIn(BaseModel):
+    version: int
+    networks: list[BoardNetwork] = Field(max_length=100)
+    items: list[BoardItem] = Field(max_length=2000)
+    links: list[Annotated[list[str], Field(min_length=2, max_length=2)]] = Field(max_length=4000)
+    internet: Spot
 
 
 class SwitchPorts(BaseModel):
@@ -312,7 +344,7 @@ def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vaul
                           "role": data.get("networks", {}).get(n["scope"], {}).get("role", "other")} for n in nets],
             "rules": [{"id": k, "title": v[0], "description": v[1], "enabled": bool(data.get("rules", {}).get(k))}
                       for k, v in designs.RULES.items()],
-            "devices": len(data.get("devices", {})),
+            "devices": len(data.get("devices", {})) + len(data.get("planned", {})),
             "findings": design_findings(s, graph, summary)["findings"],
             "history": [{"version": h.version, "created_at": h.created_at, "note": h.note} for h in history],
         }
@@ -337,6 +369,28 @@ def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vaul
         fn(data)
         designs.save(s, data, note)
         return design_view(s)
+
+    @app.get("/api/v1/design/board", dependencies=signed_in)
+    def get_board() -> dict:
+        with sessions.begin() as s:
+            d = designs.current(s)
+            if d is None:
+                raise HTTPException(404, "Start your design first.")
+            return boards.view(s, build_graph(s), network_details(s), d.version, d.data or {})
+
+    @app.put("/api/v1/design/board", dependencies=signed_in)
+    def put_board(body: BoardIn) -> dict:
+        with sessions.begin() as s:
+            d = designs.current(s)
+            if d is not None and d.version != body.version:
+                raise HTTPException(409, "Your design was changed somewhere else since you opened it.")
+
+            def apply(data: dict) -> None:
+                try:
+                    boards.apply(s, data, build_graph(s), network_details(s), body.model_dump())
+                except boards.Invalid as e:
+                    raise HTTPException(422, str(e)) from None
+            return change(s, "Changed on the drawing board", apply)
 
     @app.patch("/api/v1/design", dependencies=signed_in)
     def patch_design(body: DesignPatch) -> dict:
@@ -372,6 +426,18 @@ def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vaul
                     else:
                         meant.update({k: designs.public_spec(d) for k, d in doors.items()
                                       if kind == "public-all" or k == eid})
+                elif body.action == "done" and kind == "todo" and eid in data.get("planned", {}):
+                    data["planned"][eid]["status"] = "have"
+                elif body.action == "done" and kind == "build" and eid in data.get("networks", {}):
+                    real = boards.match(data["networks"][eid], network_details(s), data["networks"])
+                    if real is None:
+                        raise HTTPException(422, "Scavenger can't see that network yet.")
+                    boards.built(data, eid, real["scope"])
+                elif body.action == "add" and kind == "network":
+                    real = next((n for n in network_details(s) if n["scope"] == eid), None)
+                    if real is None:
+                        raise HTTPException(404, "No such network.")
+                    data.setdefault("networks", {})[eid] = {"role": designs.guess_role(real)}
                 elif body.action == "ignore":
                     data.setdefault("ignored", []).append(body.key)
                 elif body.action == "add" and node:
@@ -386,6 +452,7 @@ def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vaul
                 else:
                     raise HTTPException(422, "That action doesn't apply here.")
             notes = {"add": "Added a device", "remove": "Removed a device", "update": "Moved a device",
+                     "done": "Finished a plan",
                      "ignore": "Ignored a difference"}
             return change(s, notes[body.action] + (f": {node['name']}" if node else ""), apply)
 

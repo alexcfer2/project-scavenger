@@ -6,6 +6,7 @@ A design is a versioned JSON document: every change saves a new version, so hist
     rules:    {rule_id: true|false}
     devices:  {entity_id: {"expect": "present"|"offline_ok", "network": scope|None, "name", "category"}}
     public:   {door_id: {"label", "protection"}}  (absent until Cloudflare is connected)
+    planned, links, board: what you drew by hand (board.py)
     ports:    {switch_entity_id: {"count": n, "ports": {"1": entity_id, ...}}}
     ignored:  [finding keys]
 
@@ -53,11 +54,11 @@ class Design(Base):
 @dataclass
 class Finding:
     key: str
-    state: str  # missing | unexpected | misplaced | rule | unknown
+    state: str  # missing | unexpected | misplaced | rule | unknown | plan
     title: str
     explanation: str
     entities: list[str] = field(default_factory=list)
-    actions: list[str] = field(default_factory=list)  # add | remove | update | ignore
+    actions: list[str] = field(default_factory=list)  # add | remove | update | done | ignore
 
 
 def current(s: Session) -> Design | None:
@@ -148,6 +149,7 @@ def findings(s: Session, graph: dict, design: Design) -> list[dict]:
     names = {scope: scope.rsplit(":", 1)[-1] for scope in roles}
     for d in graph.get("network_names", []):
         names[d["scope"]] = d["name"] or names.get(d["scope"], d["scope"])
+    names |= {k: v["name"] for k, v in data.get("networks", {}).items() if k.startswith("new:")}
     ignored = set(data.get("ignored", []))
     out: list[Finding] = []
     designed = {}
@@ -183,9 +185,37 @@ def findings(s: Session, graph: dict, design: Design) -> list[dict]:
         out.append(Finding(f"unexpected:{eid}", "unexpected", f"{n['name']} isn't in your design",
                            "A device Scavenger found that your design doesn't include.", [eid], ["add", "ignore"]))
 
+    out += _board_findings(graph, data)
     out += _public_findings(s, graph, data.get("public"))
     out += _rule_findings(s, nodes, data.get("rules", {}), roles)
     return [asdict(f) for f in out if f.key not in ignored]
+
+
+def _board_findings(graph: dict, data: dict) -> list[Finding]:
+    from .board import match
+    if "board" not in data:
+        return []
+    out, taken = [], set()
+    nets, details = data.get("networks", {}), graph.get("network_names", [])
+    for k, v in nets.items():
+        if not k.startswith("new:"):
+            continue
+        real = match(v, details, nets)
+        vlan = f"VLAN {v['vlan']}. " if v.get("vlan") else ""
+        if real:
+            taken.add(real["scope"])
+            out.append(Finding(f"build:{k}", "plan", f"{v['name']} exists now",
+                               f"{vlan}Scavenger found it on your network.", [], ["done", "ignore"]))
+        else:
+            out.append(Finding(f"build:{k}", "plan", f"Create the network {v['name']}",
+                               f"{vlan}It's in your design but Scavenger can't see it yet.", [], ["ignore"]))
+    out += [Finding(f"network:{n['scope']}", "unexpected",
+                    f"The network {n['name'] or n['subnet']} isn't in your design",
+                    "A network Scavenger found that your design doesn't include.", [], ["add", "ignore"])
+            for n in details if n["scope"] not in nets and n["scope"] not in taken]
+    out += [Finding(f"todo:{k}", "plan", f"Add {v['name']}", "You plan to add it.", [], ["done", "ignore"])
+            for k, v in data.get("planned", {}).items() if v["status"] == "plan"]
+    return out
 
 
 def _ports(s: Session) -> dict[str, set[int]]:
