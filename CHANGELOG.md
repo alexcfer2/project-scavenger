@@ -3,6 +3,10 @@
 Scavenger reads this file from GitHub when you ask it to check for updates, so keep the format: newest first, one
 `## version - date` heading each, and plain one-line bullets.
 
+## 0.6.4 - 2026-12-07
+
+- Wi-Fi has its own box, with a line from its access point: devices without a cable are assumed to be on it
+
 ## 0.6.3 - 2026-12-07
 
 - The map shows switch ports and network ports, and each line ends at the right one

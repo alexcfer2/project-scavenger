@@ -29,17 +29,17 @@ const sectionOf = (c) => SECTIONS.findIndex(([, cats]) => cats.includes(c));
 const PLUGS = ['switch', 'access_point', 'router', 'firewall'];
 
 // hubs: [{ hub, kids }] - a switch and what you said is plugged into it, drawn as a little tree at the top.
-function networkBox(id, net, all, maxCols, flags, dim, hubs = []) {
+function networkBox(id, net, all, maxCols, flags, dim, hubs = [], wifis = []) {
   // A machine and the VMs and containers on it, framed together.
   const hosts = all.map((host) => ({ host, guests: all.filter((n) => n.host?.id === host.id) })).filter((h) => h.guests.length);
   const framed = new Set(hosts.flatMap((h) => [h.host, ...h.guests]));
-  const treed = new Set([...hubs.flatMap((h) => [h.hub, ...h.kids]), ...framed]);
+  const treed = new Set([...hubs.flatMap((h) => [h.hub, ...h.kids]), ...framed, ...wifis.flatMap((w) => [w.ap, ...w.members])]);
   const devices = all.filter((n) => !treed.has(n));
   const groups = net.only ? [{ title: net.only, items: [...devices] }] : SECTIONS.map(([title]) => ({ title, items: [] }));
   if (!net.only) for (const n of devices) groups[Math.max(0, sectionOf(n.category))].items.push(n);
   for (const g of groups) g.items.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   const used = groups.filter((g) => g.items.length);
-  const widest = Math.max(1, ...used.map((g) => g.items.length), ...hubs.map((h) => h.kids.length), ...hosts.map((h) => h.guests.length));
+  const widest = Math.max(1, ...used.map((g) => g.items.length), ...hubs.map((h) => h.kids.length), ...hosts.map((h) => h.guests.length), ...wifis.map((w) => w.members.length));
   const cols = Math.max(1, Math.min(maxCols, widest, Math.ceil(Math.sqrt(all.length * 1.8))));
   const width = Math.max(PAD * 2 + cols * W + (cols - 1) * GAP, 260);
   const children = [];
@@ -80,6 +80,22 @@ function networkBox(id, net, all, maxCols, flags, dim, hubs = []) {
     for (const h of mine) { shown.add(h); frame(h); }
   }
   for (const h of hosts) if (!shown.has(h)) { y += 8; frame(h); }
+  // Each Wi-Fi is its own box in the network it belongs to, whichever network its access point is in.
+  for (const w of wifis) {
+    if (all.includes(w.ap) && !children.some((n) => n.id === w.ap.id)) {
+      y += 8;
+      card(w.ap, width / 2 - W / 2, y);
+      y += H + GAP;
+    }
+    y += 34; // room for the line from the access point
+    const height = HEAD + Math.ceil(w.members.length / cols) * (H + GAP) - GAP + 14;
+    const boxW = width - 2 * PAD + 20;
+    children.push({ id: w.id, type: 'network', parentId: id, draggable: false, selectable: false, zIndex: 1, position: { x: PAD - 10, y },
+      width: boxW, height, style: `width:${boxW}px;height:${height}px`, data: { name: w.name, count: w.members.length, wifi: true, dim } });
+    [...w.members].sort((a, b) => sectionOf(a.category) - sectionOf(b.category) || a.name.localeCompare(b.name, undefined, { numeric: true }))
+      .forEach((n, i) => card(n, PAD + (i % cols) * (W + GAP), y + HEAD + Math.floor(i / cols) * (H + GAP)));
+    y += height + 18;
+  }
   for (const [gi, g] of used.entries()) {
     children.push({ id: `${id}-s${gi}`, type: 'section', parentId: id, draggable: false, selectable: false, zIndex: 1,
       position: { x: PAD, y }, data: { title: g.title, count: g.items.length, dim } });
@@ -89,7 +105,7 @@ function networkBox(id, net, all, maxCols, flags, dim, hubs = []) {
     });
     y += Math.ceil(g.items.length / cols) * (H + GAP) + 8;
   }
-  if (!used.length && !hubs.length && !hosts.length) y += 24;
+  if (!used.length && !hubs.length && !hosts.length && !wifis.length) y += 24;
   const height = y + PAD - GAP;
   const label = [net.name, net.subnet, net.vlan ? `VLAN ${net.vlan}` : null].filter(Boolean).join(' · ');
   return { width, height, children, data: { name: label, count: all.filter((n) => !n.drawn).length, dim } };
@@ -123,9 +139,22 @@ export function layout(graph, summary, { highlight = new Set(), selected = null,
   const plugs = (id) => portsOf(links, drawn?.ports?.[id], id, things);
   const named = !!gateway && !!nics[gateway.id]; // the router's ports are drawn, so lines needn't name them
   const cable = (nic, mbit) => (named ? speed(mbit) || undefined : linkLabel(nic, mbit));
-  const trees = members.map((list) => {
+  // Wi-Fi, assumed: once you've said how a network's one access point is plugged in, whatever else has no cable
+  // must be reaching it through the air. Boxes that are always wired are left alone.
+  const WIRED = [...PLUGS, 'hypervisor', 'nas'];
+  // A list per network: one access point can carry several Wi-Fis, each in its own network.
+  const wifis = members.map((list, m) => {
+    const aps = list.filter((n) => n.category === 'access_point');
+    if (aps.length !== 1) return []; // none, or no telling which
+    const ap = aps[0];
+    const ends = (id) => links.filter((l) => l[0] === id || l[1] === id).map((l) => (l[0] === id ? l[1] : l[0]));
+    if (!ends(ap.id).length) return [];
+    const found = list.filter((n) => !WIRED.includes(n.category) && !n.host && ends(n.id).every((e) => e === ap.id));
+    return found.length ? [{ id: `wifi-${m}`, name: 'Wi-Fi · assumed', ap, members: found }] : [];
+  });
+  const trees = members.map((list, m) => {
     const taken = new Set();
-    const hubs = list.filter((n) => PLUGS.includes(n.category) && links.some((l) => l.slice(0, 2).includes(n.id)));
+    const hubs = list.filter((n) => PLUGS.includes(n.category) && !wifis[m].some((w) => w.ap === n) && (n.category === 'switch' || list.some((k) => !PLUGS.includes(k.category) && linked(n.id, k.id))) && links.some((l) => l.slice(0, 2).includes(n.id)));
     return hubs.map((hub) => {
       const kids = list.filter((n) => !hubs.includes(n) && !taken.has(n) && linked(hub.id, n.id));
       const at = Object.fromEntries(Object.entries(plugs(hub.id).ports).map(([p, e]) => [e, +p]));
@@ -136,7 +165,7 @@ export function layout(graph, summary, { highlight = new Set(), selected = null,
   });
   const many = nets.length > 1;
   const boxes = nets.map((net, i) => networkBox(`net-${i}`, net, members[i], many ? Math.min(maxCols, 3) : maxCols,
-    flags, dim, trees[i]));
+    flags, dim, trees[i], wifis[i]));
 
   // Boxes side by side, wrapping into rows on narrow screens.
   const maxRow = maxCols <= 2 ? 0 : 2600;
@@ -246,6 +275,9 @@ export function layout(graph, summary, { highlight = new Set(), selected = null,
   }
   nodes.push(...children); // parents before children
 
+  for (const w of wifis.flat()) {
+    edges.push({ id: `e-${w.id}`, source: w.ap.id, target: w.id, targetHandle: 'top', class: 'remote', zIndex: 5 });
+  }
   // The cables you drew, from the higher end to the lower one.
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const yOf = (n) => n.position.y + (n.parentId ? byId.get(n.parentId).position.y : 0);
