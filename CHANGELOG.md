@@ -3,6 +3,11 @@
 Scavenger reads this file from GitHub when you ask it to check for updates, so keep the format: newest first, one
 `## version - date` heading each, and plain one-line bullets.
 
+## 0.9.1 - 2026-12-07
+
+- A new logo
+- With the side panel hidden, the map fills the width of the screen
+
 ## 0.9.0 - 2026-12-07
 
 - Connect WireGuard to see who has a key to your network, and which keys are no longer used

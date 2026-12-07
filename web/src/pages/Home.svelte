@@ -148,7 +148,7 @@
           <button class="wide-only" onclick={() => setSlim(!slim)} aria-expanded={!slim}>{slim ? '‹ Show panel' : 'Hide panel ›'}</button>
         </div>
         <div class="mapbox card">
-          <NetworkMap graph={home.graph} summary={home.summary} remote={home.remote} open={home.public} drawn={home.drawn} nics={home.nics} vpn={home.vpn} fit={slim} {highlight} {selected}
+          <NetworkMap graph={home.graph} summary={home.summary} remote={home.remote} open={home.public} drawn={home.drawn} nics={home.nics} vpn={home.vpn} wide={slim} {highlight} {selected}
                       onselect={(id) => { selected = id; if (id) { focus = null; panel = null; } }} />
         </div>
       </section>

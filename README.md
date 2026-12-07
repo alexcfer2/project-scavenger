@@ -1,3 +1,5 @@
+<img src="docs/brand/scavenger-logo.svg" alt="Scavenger" height="64">
+
 # Scavenger
 
 **A network topology management tool for homelab hobbyists**, so they can confidently understand, manage and

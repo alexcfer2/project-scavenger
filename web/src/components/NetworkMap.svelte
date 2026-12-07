@@ -8,7 +8,8 @@
   import FitView from './FitView.svelte';
   import { layout } from '../lib/layout.js';
 
-  let { graph, summary, remote = null, open = null, drawn = null, nics = {}, vpn = [], fit = null, highlight = new Set(), selected = null, onselect } = $props();
+  let { graph, summary, remote = null, open = null, drawn = null, nics = {}, vpn = [], wide = false, highlight = new Set(), selected = null, onselect } = $props();
+  let box = $state(null);
   let width = $state(window.innerWidth); // first layout already fits the screen (fitView runs once)
   const nodeTypes = { device: DeviceNode, network: NetworkNode, section: SectionNode };
 
@@ -30,14 +31,14 @@
   });
 </script>
 
-<div class="map" bind:clientWidth={width}>
+<div class="map" bind:clientWidth={width} bind:this={box}>
   <SvelteFlow bind:nodes bind:edges {nodeTypes} fitView={!phone} {initialViewport} colorMode="system" minZoom={0.2} maxZoom={1.6}
               zIndexMode="manual" nodesDraggable={false} nodesConnectable={false} proOptions={{ hideAttribution: true }}
               onnodeclick={({ node }) => node.type === 'device' && node.id !== 'internet' && onselect?.(node.id)}
               onpaneclick={() => onselect?.(null)}>
     <Background gap={24} />
     <Controls showLock={false} />
-    <FitView when={fit} />
+    {#if !phone}<FitView {wide} {box} />{/if}
   </SvelteFlow>
 </div>
 
