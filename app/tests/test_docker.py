@@ -137,3 +137,19 @@ def test_everything_needs_a_login(env):
         assert env.request(m, "/api/v1/integrations/docker" + p, json={"entity_id": env.pve}).status_code == 401
     with env.sc.engine.sessions() as s:
         assert s.query(Integration).count() == 1
+
+
+def test_a_changed_scavenger_address_is_explained(env, monkeypatch):
+    monkeypatch.setattr(docker, "own_address", lambda ip: "10.20.0.5")
+    connect(env)
+    monkeypatch.setattr(docker, "own_address", lambda ip: "10.20.0.6")
+    env.fake.refuse = True
+    h = env.post("/api/v1/integrations/docker/check").json()["hosts"][0]
+    assert "changed from 10.20.0.5 to 10.20.0.6" in h["error"]
+
+
+def test_nothing_running_there_is_explained():
+    def refuse(r):
+        raise httpx.ConnectError("[Errno 111] Connection refused")
+    with pytest.raises(docker.DockerError, match="Nothing is running there on port 2375"):
+        docker.fetch("10.20.0.10", 2375, httpx.MockTransport(refuse))

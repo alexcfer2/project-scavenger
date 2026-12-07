@@ -23,6 +23,12 @@ export function portsOf(links, saved, id, devices) {
   return { count: Math.max(saved?.count ?? 8, highest), highest, ports, speeds };
 }
 
+// The speed a machine reports for its own cable, when it has only one plugged in.
+export function nicSpeed(nics, id) {
+  const used = (nics?.[id] ?? []).filter((p) => p.used && !p.wan);
+  return used.length === 1 ? used[0].speed_mbit ?? null : null;
+}
+
 // The links after a switch's ports were changed.
 export function relink(links, id, value, devices) {
   const kept = links.filter((l) => !((l[0] === id && devices.has(l[1])) || (l[1] === id && devices.has(l[0]))));

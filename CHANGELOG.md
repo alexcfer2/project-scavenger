@@ -3,6 +3,12 @@
 Scavenger reads this file from GitHub when you ask it to check for updates, so keep the format: newest first, one
 `## version - date` heading each, and plain one-line bullets.
 
+## 0.8.0 - 2026-12-07
+
+- Connect a Synology NAS to see its storage, disk health and network ports
+- Connection speeds reported by the NAS appear on the map by themselves
+- Clearer steps and messages when connecting Docker
+
 ## 0.7.0 - 2026-12-07
 
 - Connect Docker to see the apps on each machine, and which app a public address leads to

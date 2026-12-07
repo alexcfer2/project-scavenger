@@ -5,6 +5,7 @@
     ['opnsense', 'connect-router', 'Router', 'OPNsense: every network and device'],
     ['proxmox', 'connect-proxmox', 'Proxmox', 'VMs and containers'],
     ['docker', 'connect-docker', 'Docker', 'The apps on your machines'],
+    ['nas', 'connect-nas', 'NAS', 'Synology: storage, health and network ports'],
     ['tailscale', 'connect-tailscale', 'Tailscale', 'Devices that reach you from afar'],
     ['cloudflare', 'connect-cloudflare', 'Cloudflare', 'What the internet can reach'],
   ];

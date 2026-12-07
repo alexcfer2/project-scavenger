@@ -93,6 +93,14 @@ def network_ports(s: Session, graph: dict) -> dict[str, list[dict]]:
     if gateway and ports:
         out[gateway] = [p | {"used": True} for p in ports.values()]
 
+    from .storage import view as storage_view
+    for eid, box in storage_view(s, graph).items():
+        if box.get("ports") and eid not in out:
+            out[eid] = [{"nic": p["nic"], "wan": False, "used": p["used"], "speed_mbit": p["speed_mbit"],
+                         "scopes": [d["scope"] for d in details
+                                    if any(_within(a, d["subnet"]) for a in p["addresses"])]}
+                        for p in box["ports"]]
+
     row = s.get(Integration, "proxmox")
     live = {n["id"] for n in graph["nodes"]}
     for node, nics in ((row.state or {}) if row else {}).get("node_nics", {}).items():
@@ -163,6 +171,11 @@ def insights(s: Session, graph: dict, limit: int = 5) -> list[dict]:
     nodes = {n["id"]: n for n in graph["nodes"] if n["presence"] in ("present", "stale")}
     ports, segs = _ports(s), _segments(s)
     out: list[Insight] = _public_insights(s, graph)  # first: what the whole internet can see matters most
+
+    from . import storage
+    for e, box in storage.view(s, graph).items():
+        for n, (level, what, why) in enumerate(storage.problems(box) if e in nodes else []):
+            out.append(Insight(f"nas-{e}-{n}", level, f"{nodes[e]['name']} {what}", why, [e]))
 
     for port, proto in LEGACY.items():
         hits = [e for e in nodes if port in ports.get(e, set())]

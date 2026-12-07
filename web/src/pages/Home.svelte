@@ -8,6 +8,7 @@
   import ConnectTailscale from '../components/ConnectTailscale.svelte';
   import ConnectCloudflare from '../components/ConnectCloudflare.svelte';
   import Connections from '../components/Connections.svelte';
+  import ConnectNas from '../components/ConnectNas.svelte';
   import ConnectDocker from '../components/ConnectDocker.svelte';
   import VersionPanel from '../components/VersionPanel.svelte';
   import DoorPanel from '../components/DoorPanel.svelte';
@@ -135,6 +136,8 @@
       <section class="side">
         {#if panel === 'connections'}
           <Connections connections={home.connections} onclose={() => (panel = null)} onopen={(p) => { dockerFor = null; panel = p; }} />
+        {:else if panel === 'connect-nas'}
+          <ConnectNas nodes={home.graph.nodes} device={dockerFor} onclose={() => (panel = null)} onchange={load} onopen={(id) => { selected = id; panel = null; }} />
         {:else if panel === 'connect-docker'}
           <ConnectDocker nodes={home.graph.nodes} device={dockerFor} onclose={() => (panel = null)} onchange={load} onopen={(id) => { selected = id; panel = null; }} />
         {:else if panel === 'connect-router'}
@@ -172,7 +175,7 @@
                      onproxmox={() => { panel = 'connect-proxmox'; selected = null; }}
                      onopen={(id) => (selected = id)}
                      onedit={(id) => { editIds = [id]; panel = 'edit'; selected = null; }}
-                     {home} ondocker={(id) => { dockerFor = id; panel = 'connect-docker'; selected = null; }} designExists={home.design?.exists} tailscale={home.remote?.at_home[selected]}
+                     {home} onnas={(id) => { dockerFor = id; panel = 'connect-nas'; selected = null; }} ondocker={(id) => { dockerFor = id; panel = 'connect-docker'; selected = null; }} designExists={home.design?.exists} tailscale={home.remote?.at_home[selected]}
                      doors={home.public?.doors.filter((x) => x.target?.id === selected) ?? []}
                      ontailscale={() => { panel = 'connect-tailscale'; selected = null; }} onchange={load} />
         {:else}

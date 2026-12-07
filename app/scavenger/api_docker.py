@@ -67,7 +67,7 @@ def add_routes(app: FastAPI, scanner: Scanner, signed_in: list, transport=None) 
         with sessions.begin() as s:
             row = next((r for r in docker.rows(s) if _canonical(s, r.state["entity"]) == body.entity_id), None)
             row = row or Integration(kind=docker.new_kind(), url="", secret="")  # nothing secret: no password involved
-            row.state = {"entity": body.entity_id, "port": body.port, **found}
+            row.state = {"entity": body.entity_id, "port": body.port, "me": docker.own_address(ip), **found}
             row.checked_at, row.error = now(), None
             s.add(row)
         return status()

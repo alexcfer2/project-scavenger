@@ -83,7 +83,9 @@
     </select>
     {#if error}<p class="error">{error}</p>{/if}
     {#if setup}
-      <h3>2. Run this on it</h3>
+      <h3>2. Give Scavenger a fixed address</h3>
+      <p class="small muted">In your router's DHCP settings, reserve <b>{setup.scavenger}</b> for Scavenger. The next step trusts only that address, so if it changes, this stops working. Skip this if it's fixed already.</p>
+      <h3>3. Run this on {machines.find((n) => n.id === picked)?.name ?? 'it'}</h3>
       <textarea id="dcmd" readonly rows="7" onclick={(e) => e.currentTarget.select()}>{setup.command}</textarea>
       <button onclick={copy}>{copied ? '✓ Copied' : 'Copy'}</button>
       <details>
@@ -92,9 +94,8 @@
           The helper itself can use Docker, so it's as trusted as Docker is, but it's locked to passing on two things: Docker's version and the list of running apps.
           It can't start, stop or change anything for others, or show an app's passwords, and it only answers Scavenger's address ({setup.scavenger}).
           The list isn't encrypted on its way across your network.</p>
-        <p class="small muted">If Scavenger's address changes, this stops working until you run the command again, so give Scavenger a fixed address in your router.</p>
       </details>
-      <h3>3. Connect</h3>
+      <h3>4. Connect</h3>
       <button class="primary" onclick={connect} disabled={busy}>{busy ? 'Connecting…' : 'Connect'}</button>
     {/if}
   {/if}

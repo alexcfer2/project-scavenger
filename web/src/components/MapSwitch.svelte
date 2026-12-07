@@ -2,7 +2,7 @@
   // A switch's ports, edited straight from the map: each change is saved at once.
   import { onDestroy, untrack } from 'svelte';
   import { api } from '../lib/api.js';
-  import { pending, portsOf } from '../lib/ports.js';
+  import { nicSpeed, pending, portsOf } from '../lib/ports.js';
   import SwitchPorts from './SwitchPorts.svelte';
   let { id, home, onchange } = $props();
   let error = $state('');
@@ -10,7 +10,7 @@
   const value = $derived(portsOf(home.drawn.links, home.drawn.ports[id], id, new Set(things.map((n) => n.id))));
   const me = $derived(things.find((n) => n.id === id));
   const net = $derived(home.summary.network_details.find((n) => n.scope === (me?.drawn ? me.network : me?.networks?.[0])));
-  const measured = (e) => (things.find((n) => n.id === e)?.gateway ? net?.speed_mbit : null);
+  const measured = (e) => (things.find((n) => n.id === e)?.gateway ? net?.speed_mbit : nicSpeed(home.nics, e));
 
   // Choices show at once and are saved a moment later, so filling in a whole switch is quick.
   const target = untrack(() => id); // one switch for this panel's whole life

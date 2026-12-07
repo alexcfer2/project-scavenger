@@ -81,6 +81,11 @@ def fetch(ip: str, port: int, transport: httpx.BaseTransport | None = None) -> d
                         if len(body) > MAX_BYTES:
                             raise DockerError("That machine sent far more than a list of apps.")
                     code = r.status_code
+            except httpx.ConnectError as e:
+                if "refused" in str(e).lower():
+                    raise DockerError(f"Nothing is running there on port {port}. Did the command finish without an "
+                                      "error, and on the right machine?") from e
+                raise DockerError("Couldn't reach that machine. Is it on?") from e
             except httpx.HTTPError as e:
                 raise DockerError("Couldn't reach the helper on that machine. Is it running, and does a firewall let "
                                   "Scavenger through?") from e
@@ -133,9 +138,9 @@ def rows(s: Session) -> list[Integration]:
 
 def sync(engine: Engine, transport: httpx.BaseTransport | None = None) -> None:
     with engine.sessions() as s:
-        todo = [(r.kind, _canonical(s, r.state["entity"]), r.state["port"]) for r in rows(s)]
-        todo = [(kind, address(s, eid), port) for kind, eid, port in todo]
-    for kind, ip, port in todo:
+        todo = [(r.kind, _canonical(s, r.state["entity"]), r.state["port"], r.state.get("me")) for r in rows(s)]
+        todo = [(kind, address(s, eid), port, was) for kind, eid, port, was in todo]
+    for kind, ip, port, was in todo:
         found, error = None, None
         try:
             if ip is None:
@@ -143,6 +148,10 @@ def sync(engine: Engine, transport: httpx.BaseTransport | None = None) -> None:
             found = fetch(ip, port, transport)
         except DockerError as e:
             error = str(e)
+            me = own_address(ip) if ip else None
+            if was and me and was != me:
+                error = (f"Scavenger's address changed from {was} to {me}, so the helper no longer trusts it. Remove "
+                         "the helper (docker rm -f scavenger-docker) and run the new command.")
             log.warning("docker sync failed: %s", e)
         with engine.sessions.begin() as s:
             row = s.get(Integration, kind)
@@ -150,4 +159,4 @@ def sync(engine: Engine, transport: httpx.BaseTransport | None = None) -> None:
                 continue  # disconnected meanwhile
             row.error = error
             if found:
-                row.state, row.checked_at = {**row.state, **found}, now()
+                row.state, row.checked_at = {**row.state, **found, "me": own_address(ip)}, now()

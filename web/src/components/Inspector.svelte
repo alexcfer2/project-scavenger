@@ -4,7 +4,7 @@
   import { state as doorState, working } from '../lib/doors.js';
   import { speed } from '../lib/layout.js';
   import MapSwitch from './MapSwitch.svelte';
-  let { id, onclose, onrouter, onproxmox, onopen, onedit, home = null, ondocker, designExists = false, tailscale = null, ontailscale, doors = [], onchange } = $props();
+  let { id, onclose, onrouter, onproxmox, onopen, onedit, home = null, ondocker, onnas, designExists = false, tailscale = null, ontailscale, doors = [], onchange } = $props();
   const apps = $derived(home?.apps?.[id]);
   let saving = $state(false);
   let tsError = $state('');
@@ -94,6 +94,9 @@
     {:else if ['server', 'nas', 'computer'].includes(d.category)}
       <button class="ghost manage" onclick={() => ondocker?.(id)}>Show its Docker apps ›</button>
     {/if}
+    {#if d.category === 'nas'}
+      <button class="ghost manage" onclick={() => onnas?.(id)}>{home?.nas?.includes(id) ? 'NAS connection' : 'Connect to see its storage and health'} ›</button>
+    {/if}
     {#if doors.length}
       <h3 class="gh">Reachable from the internet</h3>
       {#each doors as x (x.id)}
@@ -116,9 +119,14 @@
     {#if d.hardware?.system}
       <h3 class="gh">Hardware</h3>
       <dl class="hw">
+        {#if d.hardware.system.model}<dt>Model</dt><dd>{d.hardware.system.model}</dd>{/if}
         {#if d.hardware.system.cpu}<dt>Processor</dt><dd>{d.hardware.system.cpu}{d.hardware.system.cores ? ` · ${d.hardware.system.cores} threads` : ''}</dd>{/if}
         {#if d.hardware.system.memory_gb}<dt>Memory</dt><dd>{d.hardware.system.memory_gb} GB</dd>{/if}
-        {#if d.hardware.system.version}<dt>{d.hardware.system.product ?? 'Version'}</dt><dd>{d.hardware.system.version}</dd>{/if}
+        {#if d.hardware.system.version}<dt>{d.hardware.system.product ?? 'Version'}</dt><dd>{d.hardware.system.version}{d.hardware.system.update ? ' · update available' : ''}</dd>{/if}
+        {#if d.hardware.system.temperature}<dt>Temperature</dt><dd>{d.hardware.system.temperature} °C</dd>{/if}
+        {#each d.hardware.volumes ?? [] as v (v.name)}<dt>{v.name}</dt><dd class:caution={v.used >= 90}>{v.used}% of {v.total_gb >= 1000 ? `${(v.total_gb / 1000).toFixed(1)} TB` : `${v.total_gb} GB`} used</dd>{/each}
+        {#each (d.hardware.pools ?? []).filter((x) => x.state !== 'ok') as x (x.name)}<dt>{x.name}</dt><dd class="caution">{{ degraded: 'Degraded', crashed: 'Crashed', busy: 'Working on it' }[x.state]}</dd>{/each}
+        {#if d.hardware.disks?.length}{@const bad = d.hardware.disks.filter((x) => x.state !== 'ok')}<dt>Disks</dt><dd class:caution={bad.length}>{bad.length ? `${bad.map((x) => x.name).join(', ')} failing` : `${d.hardware.disks.length} healthy`}</dd>{/if}
         {#if d.hardware.system.uptime}<dt>Running for</dt><dd>{d.hardware.system.uptime}</dd>{/if}
       </dl>
     {/if}

@@ -37,7 +37,7 @@
         <option value="">Empty</option>
         {#each options.filter((o) => free(p, o.id)) as o (o.id)}<option value={o.id}>{o.name}</option>{/each}
       </select>
-      {#if known}<span class="known small" class:slow={known < 1000} title="Reported by your router">{speed(known)}</span>
+      {#if known}<span class="known small" class:slow={known < 1000} title="Reported by the device itself">{speed(known)}</span>
       {:else if on}
         <select class="pace" value={value.speeds[p] ?? 0} disabled={busy} aria-label={`Speed of port ${p}`} onchange={(e) => pace(p, +e.currentTarget.value)}>
           <option value={0}>Speed?</option>

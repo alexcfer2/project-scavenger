@@ -1,7 +1,7 @@
 // Map layout: Internet → router → one box per network (LAN, VLANs…). Remote (Tailscale) devices sit on the
 // internet side, beside Internet (above it on narrow screens), and so do public addresses (Cloudflare). Inside each network, devices are grouped
 // under small headings and laid out as a tidy grid. Lines only where there is a real relationship.
-import { portsOf } from './ports.js';
+import { nicSpeed, portsOf } from './ports.js';
 import { state as doorState, working } from './doors.js';
 
 export const W = 196;
@@ -281,7 +281,8 @@ export function layout(graph, summary, { highlight = new Set(), selected = null,
   // The cables you drew, from the higher end to the lower one.
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const yOf = (n) => n.position.y + (n.parentId ? byId.get(n.parentId).position.y : 0);
-  for (const [a0, z0, mbit] of links) {
+  for (const [a0, z0, set] of links) {
+    const mbit = nicSpeed(nics, a0) ?? nicSpeed(nics, z0) ?? set; // what a machine reports beats what was typed
     const ends = [a0, z0].map((id) => byId.get(nets.some((n) => n.scope === id) ? `net-${nets.findIndex((n) => n.scope === id)}` : id));
     if (ends.some((n) => !n) || ends[0].parentId === ends[1].id || ends[1].parentId === ends[0].id) continue;
     const [a, z] = yOf(ends[0]) <= yOf(ends[1]) ? ends : [ends[1], ends[0]];
