@@ -88,7 +88,7 @@ Found a hole? [SECURITY.md](SECURITY.md).
 
 - It can't see cables. Lines to switches are ones you draw.
 - It can't see Wi-Fi either, so it assumes: no cable drawn means Wi-Fi, and it's labelled that way.
-- It was built with a lot of help from AI, which writes most of the code. Over 190 tests run before every release.
+- Coded with help from Claude. Over 190 tests run before every release.
 
 ## Development
 
@@ -108,4 +108,6 @@ Code: [`app/`](app/) (engine in `app/scavenger/model`, simulated lab in `app/sca
 ## Licence
 
 [AGPL-3.0](LICENSE); the [`schema/`](schema/) folder is Apache-2.0. Contributions under a [CLA](CLA.md): see
-[CONTRIBUTING.md](CONTRIBUTING.md). © 2026 brazuca.work. Why it is the way it is: [docs/CONCEPT.md](docs/CONCEPT.md).
+[CONTRIBUTING.md](CONTRIBUTING.md). Why it is the way it is: [docs/CONCEPT.md](docs/CONCEPT.md).
+
+From the brazuca.work development team.
