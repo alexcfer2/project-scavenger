@@ -3,6 +3,11 @@
 Scavenger reads this file from GitHub when you ask it to check for updates, so keep the format: newest first, one
 `## version - date` heading each, and plain one-line bullets.
 
+## 0.7.0 - 2026-12-07
+
+- Connect Docker to see the apps on each machine, and which app a public address leads to
+- All connections are in one place
+
 ## 0.6.4 - 2026-12-07
 
 - Wi-Fi has its own box, with a line from its access point: devices without a cable are assumed to be on it

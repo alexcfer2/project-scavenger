@@ -7,6 +7,8 @@
   import ConnectRouter from '../components/ConnectRouter.svelte';
   import ConnectTailscale from '../components/ConnectTailscale.svelte';
   import ConnectCloudflare from '../components/ConnectCloudflare.svelte';
+  import Connections from '../components/Connections.svelte';
+  import ConnectDocker from '../components/ConnectDocker.svelte';
   import VersionPanel from '../components/VersionPanel.svelte';
   import DoorPanel from '../components/DoorPanel.svelte';
   import RemotePanel from '../components/RemotePanel.svelte';
@@ -24,6 +26,7 @@
   let focus = $state(null); // the insight whose devices are highlighted
   let menu = $state(false);
   let panel = $state(null); // e.g. 'connect-router'
+  let dockerFor = $state(null); // the machine whose Docker is being connected
   let editIds = $state([]); // devices being named
   let drawing = $state(false); // the drawing board is open
   let timer;
@@ -91,10 +94,7 @@
         <div class="menu card">
           <div class="small muted">Signed in as</div>
           <div class="who">{user.name}</div>
-          <button class="ghost" onclick={() => { panel = 'connect-router'; selected = null; menu = false; }}>Router connection</button>
-          <button class="ghost" onclick={() => { panel = 'connect-proxmox'; selected = null; menu = false; }}>Proxmox connection</button>
-          <button class="ghost" onclick={() => { panel = 'connect-tailscale'; selected = null; menu = false; }}>Tailscale connection</button>
-          <button class="ghost" onclick={() => { panel = 'connect-cloudflare'; selected = null; menu = false; }}>Cloudflare connection</button>
+          <button class="ghost" onclick={() => { panel = 'connections'; selected = null; menu = false; }}>Connections</button>
           {#if home}<button class="ghost" onclick={() => { panel = 'version'; selected = null; menu = false; }}>Scavenger {home.version.running}{home.version.update ? ' · update available' : ''}</button>{/if}
           <button class="ghost danger" onclick={signOut}>Sign out</button>
         </div>
@@ -133,7 +133,11 @@
       </section>
 
       <section class="side">
-        {#if panel === 'connect-router'}
+        {#if panel === 'connections'}
+          <Connections connections={home.connections} onclose={() => (panel = null)} onopen={(p) => { dockerFor = null; panel = p; }} />
+        {:else if panel === 'connect-docker'}
+          <ConnectDocker nodes={home.graph.nodes} device={dockerFor} onclose={() => (panel = null)} onchange={load} onopen={(id) => { selected = id; panel = null; }} />
+        {:else if panel === 'connect-router'}
           <ConnectRouter onclose={() => (panel = null)} onchange={load} />
         {:else if panel === 'connect-proxmox'}
           <ConnectProxmox onclose={() => (panel = null)} onchange={load} />
@@ -168,7 +172,7 @@
                      onproxmox={() => { panel = 'connect-proxmox'; selected = null; }}
                      onopen={(id) => (selected = id)}
                      onedit={(id) => { editIds = [id]; panel = 'edit'; selected = null; }}
-                     {home} designExists={home.design?.exists} tailscale={home.remote?.at_home[selected]}
+                     {home} ondocker={(id) => { dockerFor = id; panel = 'connect-docker'; selected = null; }} designExists={home.design?.exists} tailscale={home.remote?.at_home[selected]}
                      doors={home.public?.doors.filter((x) => x.target?.id === selected) ?? []}
                      ontailscale={() => { panel = 'connect-tailscale'; selected = null; }} onchange={load} />
         {:else}

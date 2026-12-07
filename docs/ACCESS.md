@@ -29,7 +29,7 @@ to localhost or behind NAT.
 | Router / firewall (OPNsense, pfSense, OpenWrt, MikroTik, UniFi gateway) | Read-only API user | DHCP leases + ARP for **all** subnets, VLANs, routes, firewall rules | Cross-subnet MACs and names; "should this be reachable?" |
 | Managed switches | SNMP v2c read community or v3 read-only user | LLDP/CDP neighbours, MAC address tables, port VLANs | Physical/L2 topology: device → switch port |
 | Wi-Fi controller (UniFi, Omada) | Read-only admin | Wireless clients, which AP, signal | Wireless part of the topology |
-| Docker hosts | Read-only socket proxy (e.g. `docker-socket-proxy`, containers/networks GET only) | Containers, published ports, Docker networks | Services inside hosts |
+| Docker hosts | No password: a helper ([socket-proxy](https://github.com/wollomatic/socket-proxy)) on the Docker machine that answers only `/version` and `/containers/json`, only to Scavenger's address. Anything that answers more is refused | Running apps and their published ports. Commands, labels and mounts (which can hold secrets) are dropped | Services inside hosts |
 | Home Assistant | Long-lived token of a non-admin user | Integrations, devices and their IPs | Names and roles of IoT devices |
 | DNS (Pi-hole, AdGuard Home) | API key / read-only user | Client names, local DNS records | Better names |
 | NAS (TrueNAS, Unraid) | Read-only API key | Shares, apps/containers | Services on the NAS |

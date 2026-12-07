@@ -34,7 +34,7 @@
     <li>Internet</li>
     <li>Cloudflare</li>
     <li>Tunnel <b>{d.tunnel}</b>{#each tunnel?.machines ?? [] as m, i (m.id)}{i ? ' and ' : ', running on '}<button class="ghost link" onclick={() => onopen(m.id)}>{m.name}</button>{/each}</li>
-    <li>{#if d.target}<button class="ghost link" onclick={() => onopen(d.target.id)}>{d.target.name}</button>{#if d.target.presence === 'absent'} (gone){/if}{:else if d.elsewhere || d.corrected}Somewhere that isn't at home{:else}{d.host ?? 'Not known yet'}{/if}{d.port ? `, port ${d.port}` : ''}</li>
+    <li>{#if d.target}<button class="ghost link" onclick={() => onopen(d.target.id)}>{d.target.name}</button>{#if d.target.presence === 'absent'} (gone){/if}{:else if d.elsewhere || d.corrected}Somewhere that isn't at home{:else}{d.host ?? 'Not known yet'}{/if}{d.port ? `, port ${d.port}` : ''}{#if d.app} · <b>{d.app}</b>{/if}</li>
   </ol>
   {#if tunnel && !tunnel.answered}
     <button class="ghost link" onclick={oncloudflare}>Say which machine runs this tunnel ›</button>

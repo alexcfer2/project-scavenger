@@ -25,7 +25,7 @@
       <div class="kind" class:caution={data.doorWarn}>{data.door}</div>
     {:else if data.remote}
       <div class="kind">{data.maybe.length ? 'Same as one at home?' : data.online ? `${label(data.category)} · online` : data.last_seen ? `Last seen ${ago(data.last_seen)}` : 'Offline'}</div>
-    {:else if !internet}<div class="kind">{data.product && data.product.toLowerCase() !== data.name.toLowerCase() ? data.product : label(data.category)}{data.host ? ` · ${data.host.kind ?? 'VM'}${data.nested ? '' : ` on ${data.host.name}`}` : ''}{data.presence === 'stale' ? ' · not seen lately' : ''}</div>{/if}
+    {:else if !internet}<div class="kind">{data.product && data.product.toLowerCase() !== data.name.toLowerCase() ? data.product : label(data.category)}{data.host ? ` · ${data.host.kind ?? 'VM'}${data.nested ? '' : ` on ${data.host.name}`}` : ''}{data.apps ? ` · ${data.apps} ${data.apps === 1 ? 'app' : 'apps'}` : ''}{data.presence === 'stale' ? ' · not seen lately' : ''}</div>{/if}
   </div>
   <Handle type="source" position={Position.Bottom} isConnectable={false} />
   {#if data.jacks}

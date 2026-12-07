@@ -4,7 +4,8 @@
   import { state as doorState, working } from '../lib/doors.js';
   import { speed } from '../lib/layout.js';
   import MapSwitch from './MapSwitch.svelte';
-  let { id, onclose, onrouter, onproxmox, onopen, onedit, home = null, designExists = false, tailscale = null, ontailscale, doors = [], onchange } = $props();
+  let { id, onclose, onrouter, onproxmox, onopen, onedit, home = null, ondocker, designExists = false, tailscale = null, ontailscale, doors = [], onchange } = $props();
+  const apps = $derived(home?.apps?.[id]);
   let saving = $state(false);
   let tsError = $state('');
   async function notTailscale() {
@@ -79,6 +80,19 @@
       {:else}
         <button class="ghost manage" onclick={onproxmox}>Connect Proxmox to see its VMs and containers ›</button>
       {/if}
+    {/if}
+    {#if apps}
+      <h3 class="gh">{apps.apps.length} Docker {apps.apps.length === 1 ? 'app' : 'apps'}</h3>
+      {#if apps.error}<p class="small caution">{apps.error}</p>{/if}
+      <ul class="apps">
+        {#each apps.apps as a (a.name)}
+          <li><span class="grow"><b>{a.name}</b>{#if a.image}<br /><span class="small muted">{a.image}</span>{/if}</span>
+            <span class="small muted">{[...new Set(a.ports.filter((p) => !p.local).map((p) => p.port))].slice(0, 4).join(', ')}</span></li>
+        {/each}
+      </ul>
+      <button class="ghost manage" onclick={() => ondocker?.(id)}>Docker connection ›</button>
+    {:else if ['server', 'nas', 'computer'].includes(d.category)}
+      <button class="ghost manage" onclick={() => ondocker?.(id)}>Show its Docker apps ›</button>
     {/if}
     {#if doors.length}
       <h3 class="gh">Reachable from the internet</h3>
@@ -179,4 +193,7 @@
   dl { display: grid; grid-template-columns: max-content 1fr; gap: 8px 16px; margin: 0; }
   dt { font-size: 12px; color: var(--text-2); }
   dd { margin: 0; word-break: break-word; }
+  .apps { list-style: none; padding: 0; margin: 8px 0; }
+  .apps li { display: flex; gap: 10px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--line); }
+  .apps .grow { min-width: 0; overflow-wrap: anywhere; }
 </style>

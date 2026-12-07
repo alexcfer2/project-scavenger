@@ -15,7 +15,7 @@ from .api import create_app
 from .auth import Accounts, SetupCode
 from .config import from_env
 from .discovery.scan import Scanner
-from .integrations import cloudflare, hypervisor_sync, router_sync, tailscale
+from .integrations import cloudflare, docker, hypervisor_sync, router_sync, tailscale
 from .model.engine import Engine
 from .model.store import open_store
 from .updates import Updates
@@ -33,7 +33,8 @@ def main() -> None:
     vault = Vault(Path(key_file))
     scanner = Scanner(cfg, engine, router=lambda run, local: router_sync.sync(engine, vault, run, local),
                       hypervisor=lambda run: hypervisor_sync.sync(engine, vault, run),
-                      remotes=(lambda: tailscale.sync(engine, vault), lambda: cloudflare.sync(engine, vault)))
+                      remotes=(lambda: tailscale.sync(engine, vault), lambda: cloudflare.sync(engine, vault),
+                               lambda: docker.sync(engine)))
     setup = SetupCode(cfg.data_dir)
     log.info("Scavenger %s is starting. Open http://<this machine>:%d in your browser.", __version__, cfg.port)
     if not Accounts(engine.sessions).has_users():

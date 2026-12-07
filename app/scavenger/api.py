@@ -17,10 +17,11 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from . import __version__
+from . import __version__, api_docker
 from .auth import COOKIE, Accounts, RateLimiter, SetupCode, password_problem
 from .discovery.scan import Scanner
 from .integrations import cloudflare, opnsense, proxmox, tailscale
+from .model import apps as docker_apps
 from .model import board as boards
 from .model import design as designs
 from .model import public as publics
@@ -199,7 +200,8 @@ def hosted_guests(s, host_id: str) -> list[dict]:  # noqa: ANN001
 
 def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vault: Vault | None = None,
                opnsense_transport=None, proxmox_transport=None, tailscale_transport=None,  # noqa: ANN001
-               cloudflare_transport=None, updates: Updates | None = None) -> FastAPI:  # noqa: ANN001  (test hooks: httpx transports)
+               cloudflare_transport=None, docker_transport=None,  # noqa: ANN001  (test hooks: httpx transports)
+               updates: Updates | None = None) -> FastAPI:
     app = FastAPI(title="Scavenger", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
     sessions = scanner.engine.sessions
     accounts = Accounts(sessions)
@@ -313,6 +315,16 @@ def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vaul
             summary = summarise(s, graph)
             design = design_findings(s, graph, summary)
             d = designs.current(s)
+            apps = docker_apps.view(s, graph)
+            for n in graph["nodes"]:
+                n["apps"] = len(apps[n["id"]]["apps"]) if n["id"] in apps else 0
+            public = publics.view(s, graph, summary["network_details"])
+            docker_apps.name_doors(public, apps)
+            connections = {}
+            for r in s.scalars(select(Integration)).all():
+                c = connections.setdefault(r.kind.split(":")[0], {"count": 0, "error": False})
+                c["count"] += 1
+                c["error"] = c["error"] or bool(r.error)
             steps = [st for st in next_steps(graph, connected(), bool(router_state(s).get("tailscale")))
                      if not (st["id"] == "design" and design["exists"])]
             for st in steps:
@@ -323,7 +335,7 @@ def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vaul
                     "nics": network_ports(s, graph),
                     "drawn": d and boards.drawn(s, graph, summary["network_details"], d.data or {}),
                     "remote": remotes.view(s, graph, summary["network_details"]),
-                    "public": publics.view(s, graph, summary["network_details"]),
+                    "public": public, "apps": apps, "connections": connections,
                     "version": {"running": version["running"], "update": version["state"] == "update"}}
 
     # ---- version -------------------------------------------------------------------------------------
@@ -647,6 +659,8 @@ def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vaul
         if status.get("error"):
             raise HTTPException(400, status["error"])
         return status
+
+    api_docker.add_routes(app, scanner, signed_in, docker_transport)
 
     # ---- integrations: Tailscale -------------------------------------------------------------------
     def tailscale_status() -> dict:
