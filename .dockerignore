@@ -1,0 +1,7 @@
+.git
+.github
+.claude
+**/node_modules
+**/__pycache__
+docs
+spikes

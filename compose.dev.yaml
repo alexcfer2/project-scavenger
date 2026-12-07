@@ -1,0 +1,30 @@
+# For working on Scavenger: builds it from this folder instead of downloading it, and runs the tests.
+#
+#   export COMPOSE_FILE=compose.yaml:compose.dev.yaml
+#   docker compose up -d --build
+#   docker compose --profile dev run --rm --build test              # tests (simulated lab, no network)
+#   docker compose --profile dev run --rm test ruff check .         # lint
+
+services:
+  scavenger:
+    build:
+      context: .
+      dockerfile: app/Dockerfile
+      target: runtime
+    image: scavenger:latest
+
+  test:
+    profiles: ["dev"]
+    build:
+      context: .
+      dockerfile: app/Dockerfile
+      target: dev
+    image: scavenger-dev:latest
+    network_mode: none          # tests use the simulated lab only; no network access
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: ["/tmp"]
+    environment:
+      PYTHONPYCACHEPREFIX: /tmp/pycache
+    command: ["pytest", "-q", "-p", "no:cacheprovider"]

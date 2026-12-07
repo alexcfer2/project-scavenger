@@ -3,6 +3,10 @@
 Scavenger reads this file from GitHub when you ask it to check for updates, so keep the format: newest first, one
 `## version - date` heading each, and plain one-line bullets.
 
+## 0.11.1 - 2026-12-08
+
+- Install and update with one command, on a PC or a Raspberry Pi
+
 ## 0.11.0 - 2026-12-07
 
 - Back up everything to one encrypted file, and restore it here or on a new machine

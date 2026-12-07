@@ -1,0 +1,100 @@
+# Publishes a version: tag a commit on main "v1.2.3" and push the tag.
+# Tests it, builds it on real Intel/AMD and ARM machines, checks that each one starts, then publishes both as one image.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/alexcfer2/scavenger
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    env:
+      COMPOSE_FILE: compose.yaml:compose.dev.yaml
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - id: version
+        name: The tag must match the version in the code
+        run: |
+          version=$(sed -n 's/^__version__ = "\([0-9.]*\)"$/\1/p' app/scavenger/__init__.py)
+          test "$GITHUB_REF_NAME" = "v$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - run: docker compose --profile dev build test
+      - run: docker compose --profile dev run --rm test
+      - run: docker compose --profile dev run --rm test ruff check --no-cache .
+
+  build:
+    needs: test
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, machine: ubuntu-24.04 }
+          - { arch: arm64, machine: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    env:
+      TAG: ${{ needs.test.outputs.version }}-${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Build
+        run: >
+          docker build -f app/Dockerfile --target runtime -t "$IMAGE:$TAG"
+          --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY"
+          --label "org.opencontainers.image.description=Network topology management for homelab hobbyists"
+          --label "org.opencontainers.image.licenses=AGPL-3.0-only"
+          --label "org.opencontainers.image.version=${{ needs.test.outputs.version }}"
+          --label "org.opencontainers.image.revision=$GITHUB_SHA" .
+      - name: It starts, locked down as installed, and can ping
+        run: |
+          docker run -d --name t --network host --cap-drop ALL --cap-add NET_RAW --read-only --tmpfs /tmp \
+            -e SCAVENGER_SCAN_ON_START=0 -v t:/data "$IMAGE:$TAG"
+          for i in $(seq 30); do curl -fsS http://localhost:8088/healthz && break; sleep 1; done
+          curl -fsSk https://localhost:8089/healthz
+          curl -fsS http://localhost:8088/ | grep -q Scavenger
+          docker exec t /usr/local/libexec/scavenger/pinger "$(hostname -I | tr ' ' '\n' | grep -E '^(10\.|172\.|192\.168\.)' | head -1)" 1 200
+          docker rm -f t
+      - name: Publish
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:$TAG"
+
+  release:
+    needs: [test, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      packages: write
+    env:
+      TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      VERSION: ${{ needs.test.outputs.version }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: One image for both kinds of machine
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx imagetools create -t "$IMAGE:$VERSION" -t "$IMAGE:latest" "$IMAGE:$VERSION-amd64" "$IMAGE:$VERSION-arm64"
+      - name: Release notes
+        run: |
+          awk -v v="## $VERSION " 'index($0, v) == 1 {on = 1; next} /^## / {on = 0} on' CHANGELOG.md > notes.md
+          gh release view "$GITHUB_REF_NAME" || gh release create "$GITHUB_REF_NAME" --title "Scavenger $VERSION" --notes-file notes.md

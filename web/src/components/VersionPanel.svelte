@@ -39,8 +39,8 @@
       {/each}
       <h3>To update</h3>
       <p class="small muted">In the folder you installed Scavenger from:</p>
-      <code class="cmd">git pull && docker compose up -d --build</code>
-      <p class="small faint">Your data and connections are kept.</p>
+      <code class="cmd">docker compose pull && docker compose up -d</code>
+      <p class="small faint">Your data and connections are kept. For a big update, download a backup first.</p>
     {/if}
   {/if}
 </aside>

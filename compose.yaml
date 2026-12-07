@@ -1,26 +1,20 @@
-# Scavenger — Docker Compose.
+# Scavenger.  Put this file in a folder of its own, then:
 #
-#   docker compose up -d                      # start Scavenger; it scans your network by itself
-#   docker logs scavenger 2>&1 | grep "Setup code"   # works from any folder
-#   open http://<this-machine>:8088
+#   docker compose up -d                              start it
+#   docker logs scavenger 2>&1 | grep "Setup code"    the code it asks for the first time
+#   docker compose pull && docker compose up -d       update it (your data is kept)
 #
-# Development:
-#   docker compose --profile dev run --rm test             # test suite (simulated lab, no network)
-#   docker compose --profile dev run --rm test ruff check . # lint
+# Then open http://<this machine>:8088. Needs Docker on Linux (not Docker Desktop: it can't see your real network).
 
 services:
   scavenger:
-    build:
-      context: .
-      dockerfile: app/Dockerfile
-      target: runtime
-    image: scavenger:latest
+    image: ghcr.io/alexcfer2/scavenger:latest
     container_name: scavenger
     restart: unless-stopped
-    # Host networking: Scavenger must see your real network (ARP, mDNS). The web UI listens on port 8088.
+    # Host networking: Scavenger must see your real network (ARP, mDNS). It listens on ports 8088 and 8089 (encrypted).
     network_mode: host
     # Least privilege: only NET_RAW, and only the small ARP and ping helpers can use it (docs/THREAT-MODEL.md §3).
-    # Not "no-new-privileges": it would stop the helper's file capability from working. Instead the image has
+    # Not "no-new-privileges": it would stop the helpers' file capability from working. Instead the image has
     # no setuid/setgid programs, and NET_RAW is the only capability the container can ever hold.
     cap_drop: [ALL]
     cap_add: [NET_RAW]
@@ -32,7 +26,7 @@ services:
       TZ: ${TZ:-UTC}
       # Everything below is optional; the defaults work.
       SCAVENGER_PORT: ${SCAVENGER_PORT:-8088}
-      # SCAVENGER_HTTPS_PORT: "8089"          # the encrypted address; 0 switches it off
+      SCAVENGER_HTTPS_PORT: ${SCAVENGER_HTTPS_PORT:-8089}   # the encrypted address; 0 switches it off
       SCAVENGER_INTERVAL_MINUTES: ${SCAVENGER_INTERVAL_MINUTES:-60}
       # SCAVENGER_SUBNETS: "10.0.0.0/24"       # default: the networks this machine is on
       # SCAVENGER_RATE_PPS: "200"              # ARP packets per second (gentle)
@@ -42,22 +36,6 @@ services:
     logging:
       driver: json-file
       options: { max-size: "10m", max-file: "3" }
-
-  test:
-    profiles: ["dev"]
-    build:
-      context: .
-      dockerfile: app/Dockerfile
-      target: dev
-    image: scavenger-dev:latest
-    network_mode: none          # tests use the simulated lab only; no network access
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    read_only: true
-    tmpfs: ["/tmp"]
-    environment:
-      PYTHONPYCACHEPREFIX: /tmp/pycache
-    command: ["pytest", "-q", "-p", "no:cacheprovider"]
 
 volumes:
   scavenger-data:

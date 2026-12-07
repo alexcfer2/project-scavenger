@@ -12,4 +12,5 @@
   from the founder's network (use neutral examples like router.lan, monitor@pve!readonly, 10.0.0.x).
 - Releasing: bump `__version__`, `app/pyproject.toml` and add a `CHANGELOG.md` entry together (a test checks they
   agree). Installed copies compare themselves with CHANGELOG.md on GitHub main.
+  Then push a `v<version>` tag to GitHub: `.github/workflows/release.yml` publishes ghcr.io/alexcfer2/scavenger.
 - Record founder decisions in `docs/CONCEPT.md` section 8 with the date.
