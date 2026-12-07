@@ -162,3 +162,26 @@ def test_everything_needs_a_login(env):
                  ("GET", "speed/down"), ("POST", "speed/up"), ("POST", "speed/done"), ("POST", "speed/internet"),
                  ("GET", "speed/ping")):
         assert env.request(m, "/api/v1/" + p, json={} if m != "GET" else None).status_code == 401, p
+
+
+def test_a_test_through_the_router_is_never_put_down_to_the_router(env, monkeypatch):
+    from scavenger import api_health
+    nodes = env.get("/api/v1/graph").json()["nodes"]
+    router = next(n["id"] for n in nodes if n["gateway"])
+    where = {router: "testclient", env.pve: "10.20.0.10"}
+    monkeypatch.setattr(api_health, "address", lambda s, e: where.get(e))
+
+    def test(**kw):
+        env.post("/api/v1/speed/start")
+        return env.post("/api/v1/speed/done", json={"down": 1, "up": 1, "ping": 1, **kw}).json()["tests"][0]
+    t = test()
+    assert t["device"] is None and t["via_router"]
+    assert test(entity_id="nobody")["device"] is None
+    r = env.patch(f"/api/v1/speed/{t['id']}", json={"entity_id": env.pve}).json()["tests"]
+    assert next(x for x in r if x["id"] == t["id"])["device"]["name"] == "pve1"
+    assert test(entity_id=env.pve)["device"]["name"] == "pve1"  # remembered by that browser
+    where.clear()
+    where[env.pve] = "testclient"
+    other = next(n["id"] for n in nodes if n["id"] not in (router, env.pve))
+    assert test(entity_id=other)["device"]["name"] == "pve1"  # the network knows better
+    assert env.patch("/api/v1/speed/9999", json={"entity_id": env.pve}).status_code == 404

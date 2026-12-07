@@ -29,7 +29,11 @@ class HealthPatch(BaseModel):
     daily: bool | None = None
 
 
-class SpeedIn(BaseModel):
+class WhoIn(BaseModel):
+    entity_id: str | None = Field(default=None, max_length=36)
+
+
+class SpeedIn(WhoIn):
     down: float = Mbit
     up: float = Mbit
     ping: float = Field(ge=0, le=60000, allow_inf_nan=False)
@@ -44,15 +48,22 @@ def add_routes(app: FastAPI, scanner: Scanner, signed_in: list, monitor: Monitor
         with sessions() as s:
             return next((e.id for e in live_entities(s) if address(s, e.id) == ip), None)
 
+    def known(s, entity_id: str | None) -> str | None:  # noqa: ANN001
+        ent = s.get(Entity, entity_id) if entity_id else None
+        return ent.id if ent and not ent.merged_into else None
+
     def status() -> dict:
         with sessions.begin() as s:
             graph = build_graph(s)
-            names = {n["id"]: n["name"] for n in graph["nodes"]}
+            # The router itself doesn't have a browser: its address means the device behind it isn't known.
+            names = {n["id"]: n["name"] for n in graph["nodes"] if not n["gateway"]}
+            routers = {n["id"] for n in graph["nodes"] if n["gateway"]}
             tests = s.scalars(select(SpeedTest).order_by(SpeedTest.at.desc()).limit(400)).all()
 
             def tidy(t: SpeedTest) -> dict:
                 return {"id": t.id, "at": t.at, "down": t.down, "up": t.up, "ping": t.ping,
-                        "device": {"id": t.entity_id, "name": names[t.entity_id]} if t.entity_id in names else None}
+                        "device": {"id": t.entity_id, "name": names[t.entity_id]} if t.entity_id in names else None,
+                        "via_router": t.entity_id in routers}
             return {**monitor.settings(), "error": monitor.error, "testing": monitor.testing,
                     "devices": health.view(s, graph),
                     "internet": [tidy(t) for t in tests if t.kind == "internet"][:90],
@@ -119,7 +130,22 @@ def add_routes(app: FastAPI, scanner: Scanner, signed_in: list, monitor: Monitor
         allowed()
         running["until"] = 0.0
         with sessions.begin() as s:
-            s.add(SpeedTest(kind="device", entity_id=whose(request), at=now(), **body.model_dump()))
+            found = whose(request)
+            # What its user said only counts when the network can't tell.
+            if found is None or any(n["id"] == found and n["gateway"] for n in build_graph(s)["nodes"]):
+                found = known(s, body.entity_id) or found
+            s.add(SpeedTest(kind="device", entity_id=found, at=now(), down=body.down, up=body.up, ping=body.ping))
+        return status()
+
+    @app.patch("/api/v1/speed/{test_id}", dependencies=signed_in)
+    def was(test_id: int, body: WhoIn) -> dict:
+        """Which device a test was on, when Scavenger couldn't tell."""
+        with sessions.begin() as s:
+            t = s.get(SpeedTest, test_id)
+            who = known(s, body.entity_id)
+            if t is None or t.kind != "device" or who is None:
+                raise HTTPException(404, "No such test or device.")
+            t.entity_id = who
         return status()
 
     @app.post("/api/v1/speed/internet", dependencies=signed_in)

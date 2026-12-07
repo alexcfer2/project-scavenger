@@ -3,6 +3,11 @@
 Scavenger reads this file from GitHub when you ask it to check for updates, so keep the format: newest first, one
 `## version - date` heading each, and plain one-line bullets.
 
+## 0.10.1 - 2026-12-07
+
+- Response times are always on the map while tracking
+- Speed tests that come through the router ask which device they were on
+
 ## 0.10.0 - 2026-12-07
 
 - Network health: see which devices respond slowly, drop out or stop answering, with graphs

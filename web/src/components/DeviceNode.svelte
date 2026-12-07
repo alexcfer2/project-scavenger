@@ -22,15 +22,13 @@
   <div class="text">
     <div class="name" title={data.name}>{data.name}</div>
     {#if internet && data.sub}<div class="kind" class:warn={data.warn}>{data.sub}</div>{/if}
-    {#if data.health}
-      <div class="kind" class:caution={data.health.state === 'fair' || data.health.state === 'poor'}>{data.health.state === 'off' ? 'Not answering' : `${millis(data.health.ms)}${data.health.loss >= 1 ? ` · ${Math.round(data.health.loss)}% lost` : ''}`}</div>
-    {:else if data.door}
+    {#if data.door}
       <div class="kind" class:caution={data.doorWarn}>{data.door}</div>
     {:else if data.vpn}
       <div class="kind">{data.online ? 'Connected' : data.last_seen ? `Last seen ${ago(data.last_seen)}` : 'Never connected'}</div>
     {:else if data.remote}
       <div class="kind">{data.maybe.length ? 'Same as one at home?' : data.online ? `${label(data.category)} · online` : data.last_seen ? `Last seen ${ago(data.last_seen)}` : 'Offline'}</div>
-    {:else if !internet}<div class="kind">{data.product && data.product.toLowerCase() !== data.name.toLowerCase() ? data.product : label(data.category)}{data.host ? ` · ${data.host.kind ?? 'VM'}${data.nested ? '' : ` on ${data.host.name}`}` : ''}{data.apps ? ` · ${data.apps} ${data.apps === 1 ? 'app' : 'apps'}` : ''}{data.presence === 'stale' ? ' · not seen lately' : ''}</div>{/if}
+    {:else if !internet}<div class="kind">{#if data.health}{@const h = data.health}<span class="ms {h.state}">{#if h.state === 'good'}<i></i>{/if}{h.state === 'off' ? 'Not answering' : `${millis(h.ms)}${h.loss >= 1 ? `, ${Math.round(h.loss)}% lost` : ''}`}</span>{' · '}{/if}{data.product && data.product.toLowerCase() !== data.name.toLowerCase() ? data.product : label(data.category)}{data.host ? ` · ${data.host.kind ?? 'VM'}${data.nested ? '' : ` on ${data.host.name}`}` : ''}{data.apps ? ` · ${data.apps} ${data.apps === 1 ? 'app' : 'apps'}` : ''}{data.presence === 'stale' ? ' · not seen lately' : ''}</div>{/if}
   </div>
   <Handle type="source" position={Position.Bottom} isConnectable={false} />
   {#if data.jacks}
@@ -45,7 +43,7 @@
       </div>
     {/each}
   {/if}
-  {#if data.health}<span class="pulse {data.health.state}" title={{ good: 'Good', fair: 'Fair', poor: 'Poor', off: 'Not answering' }[data.health.state]}>{{ good: '✓', fair: '!', poor: '!', off: '–' }[data.health.state]}</span>{/if}
+  {#if data.health && data.health.state !== 'good'}<span class="pulse {data.health.state}" title={{ good: 'Good', fair: 'Fair', poor: 'Poor', off: 'Not answering' }[data.health.state]}>{{ good: '✓', fair: '!', poor: '!', off: '–' }[data.health.state]}</span>{/if}
   {#if data.isPublic}<span class="ts public" title="Reachable from the internet">Public</span>{/if}
   {#if data.tailscale}<span class="ts" title="Also on Tailscale">TS</span>{/if}
 </div>
@@ -75,6 +73,10 @@
   .jack.wide { padding: 0 4px; min-width: 0; overflow: hidden; }
   .jack.used { background: var(--accent); border-color: var(--accent); color: var(--surface); font-weight: 600; }
   .jack.slow { background: var(--warn); border-color: var(--warn); }
+  .ms { color: var(--text); font-variant-numeric: tabular-nums; }
+  .ms.fair, .ms.poor { color: var(--warn); font-weight: 600; }
+  .ms.off { color: var(--text-3); }
+  .ms i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--positive); margin-right: 4px; vertical-align: 1px; }
   .pulse { flex: none; width: 18px; height: 18px; border-radius: 50%; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; color: var(--surface); background: var(--positive); }
   .pulse.fair { background: var(--warn); }
   .pulse.poor { background: var(--negative); }

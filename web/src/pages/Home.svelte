@@ -41,8 +41,9 @@
     const t = setInterval(loadHealth, 30000);
     return () => clearInterval(t);
   });
-  // With Health open, the map shows how each device answers.
-  const graph = $derived(home && panel === 'health' && health?.ping ? { ...home.graph, nodes: home.graph.nodes.map((n) => ({ ...n, health: health.devices[n.id] })) } : home?.graph);
+  // While tracking, the map shows how each device answers.
+  const pings = $derived((panel === 'health' && health?.ping ? health.devices : home?.health) ?? {});
+  const graph = $derived(home ? { ...home.graph, nodes: home.graph.nodes.map((n) => (pings[n.id] ? { ...n, health: pings[n.id] } : n)) } : null);
   let slim = $state(false); // side panel hidden: more room for the map; it comes over the map when needed
   try { slim = localStorage.getItem('scavenger-slim') === '1'; } catch { /* private window */ }
   function setSlim(v) {

@@ -2,7 +2,8 @@
   // Network health: how everything answers, and how fast it is.
   import { api } from '../lib/api.js';
   import { ago } from '../lib/devices.js';
-  import { mbits, millis, testSpeed } from '../lib/speed.js';
+  import DevicePicker from './DevicePicker.svelte';
+  import { mbits, me, millis, testSpeed } from '../lib/speed.js';
   import LineChart from './LineChart.svelte';
   let { h, nodes, onclose, onopen, onchange } = $props();
 
@@ -69,6 +70,13 @@
     {:else}
       <button class="wide" onclick={test} disabled={!!busy}>Test this device</button>
     {/if}
+    {#if h.tests[0] && !h.tests[0].device}
+      <div class="ask">
+        <b>Which device was that?</b>
+        {#if h.tests[0].via_router}<p class="small muted">It reached Scavenger through your router's own address, so Scavenger can't tell. If this device is on Tailscale or another VPN, switch that off and test again: you may have measured the VPN.</p>{/if}
+        <DevicePicker {nodes} value={undefined} none="Not listed" disabled={!!busy} label="The device tested" onpick={(id) => id && run('who', () => { me(id); return api(`/speed/${h.tests[0].id}`, { method: 'PATCH', body: { entity_id: id } }); })} />
+      </div>
+    {/if}
     {#if h.tests.length}
       <table><thead><tr><th>Device</th><th class="r">Down</th><th class="r">Up</th></tr></thead>
         <tbody>{#each h.tests.slice(0, 8) as t (t.id)}<tr><td>{t.device?.name ?? 'Unknown device'}<br /><span class="small faint">{ago(t.at)}</span></td><td class="r">{mbits(t.down)}</td><td class="r">{mbits(t.up)}</td></tr>{/each}</tbody></table>
@@ -102,6 +110,7 @@
   .item { display: flex; align-items: center; width: 100%; text-align: left; margin-bottom: 6px; }
   .left, .link { padding-left: 0; text-align: left; }
   .link { padding-top: 0; padding-bottom: 0; }
+  .ask { border: 1px solid var(--warn); border-radius: var(--r); padding: 10px 12px; margin-top: 10px; }
   table { margin: 8px 0; }
   .check { display: flex; gap: 8px; align-items: center; font-size: 14px; font-weight: 400; color: var(--text); margin: 10px 0 4px; }
   .check input { width: auto; }

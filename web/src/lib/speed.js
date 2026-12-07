@@ -79,7 +79,15 @@ export async function testSpeed(tell) {
   const ping = await delay();
   const down = await download((m) => tell('Downloading…', m));
   const up = await upload((m) => tell('Uploading…', m));
-  return api('/speed/done', { method: 'POST', body: { ping, down, up } });
+  return api('/speed/done', { method: 'POST', body: { ping, down, up, entity_id: me() } });
+}
+
+// Which device this browser is on, once you've said.
+export function me(id) {
+  try {
+    if (id) localStorage.setItem('scavenger-me', id);
+    return localStorage.getItem('scavenger-me') || null;
+  } catch { return id ?? null; }
 }
 
 export const mbits = (m) => (m >= 1000 ? `${(m / 1000).toFixed(1)} Gbit/s` : `${Math.round(m)} Mbit/s`);
