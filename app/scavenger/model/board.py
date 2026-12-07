@@ -7,6 +7,7 @@ It edits the same design document as everything else (design.py), plus:
               already there (an unmanaged switch) or not bought yet
     links:    [[id, id] or [id, id, Mbit/s], ...]  cables you drew; recorded, never
               checked (nothing on the network proves a cable)
+    ports:    {switch: {"count", "ports": {"1": id}}}  which port each cable is in; the cables themselves are links
     board:    {id: [x, y, network]}  where things are drawn; a device's position is inside its network's box
 
 An unused position (its network changed since) is dropped, and the page finds the device a free spot.
@@ -91,7 +92,7 @@ def view(s: Session, graph: dict, details: list[dict], version: int, data: dict)
         links += [[sw, e] for sw, p in data.get("ports", {}).items() for e in p.get("ports", {}).values() if e]
     return {"version": version, "networks": nets, "items": items, "internet": at(INTERNET),
             "links": _links(_resolved(s, links), ids),
-            "spare": spare, "spare_networks": missing_nets}
+            "ports": _ports(s, data), "spare": spare, "spare_networks": missing_nets}
 
 
 def _links(links: list, ids: set[str]) -> list[list[str]]:
@@ -106,17 +107,51 @@ def _resolved(s: Session, links: list) -> list:
     return [[_resolve(s, a), _resolve(s, b), *speed] for a, b, *speed in links]
 
 
+def _ports(s: Session, data: dict) -> dict:
+    return {_resolve(s, k): {"count": v["count"], "ports": {p: _resolve(s, e) for p, e in v["ports"].items() if e}}
+            for k, v in data.get("ports", {}).items()}
+
+
+def plug(s: Session, data: dict, graph: dict, details: list[dict], switch: str, count: int, ports: dict,
+         speeds: dict | None) -> None:
+    """Say what's in each port of a switch. Replaces its cables, except to things only planned."""
+    planned = data.get("planned", {})
+    here = {n["id"] for n in graph["nodes"]} | {k for k, v in planned.items() if v["status"] == "have"}
+    if switch not in here:
+        raise Invalid("No such switch.")
+    clean: dict[str, str] = {}
+    for p, e in ports.items():
+        if p.isdigit() and 1 <= int(p) <= count and e in here and e != switch and e not in clean.values():
+            clean[str(int(p))] = e
+    links = data.get("links")
+    if links is None:  # before the board was first saved: start from the lines it would have drawn
+        links = view(s, graph, details, 0, data)["links"]
+    before, kept = {}, []
+    for a, b, *speed in _resolved(s, links):
+        other = b if a == switch else a if b == switch else None
+        if other in here:
+            before[other] = speed
+        else:
+            kept.append([a, b, *speed])
+    for p, e in clean.items():
+        speed = before.get(e, []) if speeds is None else [speeds[p]] if speeds.get(p) else []
+        kept.append([switch, e, *speed])
+    data["links"] = kept
+    data.setdefault("ports", {})[switch] = {"count": count, "ports": clean}
+
+
 def drawn(s: Session, graph: dict, details: list[dict], data: dict) -> dict:
     """What you drew that belongs on the map of today: things you have, and the cables between them."""
     real = {n["scope"] for n in details}
     items = [{"id": k, "name": v["name"], "category": v["category"], "drawn": True, "presence": "present",
               "network": v["network"] if v.get("network") in real else None}
              for k, v in data.get("planned", {}).items() if v["status"] == "have"]
-    links = _resolved(s, data.get("links") or [])
-    links += _resolved(s, [[sw, e] for sw, p in data.get("ports", {}).items()
-                           for e in p.get("ports", {}).values() if e])
+    ports = _ports(s, data)
+    links = data.get("links")
+    if links is None:
+        links = [[sw, e] for sw, p in ports.items() for e in p["ports"].values()]
     ids = {n["id"] for n in graph["nodes"]} | {i["id"] for i in items} | real | {INTERNET}
-    return {"items": items, "links": _links(links, ids)}
+    return {"items": items, "links": _links(_resolved(s, links), ids), "ports": ports}
 
 
 def apply(s: Session, data: dict, graph: dict, details: list[dict], body: dict) -> None:
@@ -165,7 +200,9 @@ def apply(s: Session, data: dict, graph: dict, details: list[dict], body: dict) 
     again = moved | {f"unexpected:{e}" for e in before if e not in devices}
     again |= {f"network:{k}" for k in old_nets if k not in nets}
     data["ignored"] = [k for k in data.get("ignored", []) if k not in again]
-    data.update(networks=nets, devices=devices, planned=planned, board=board,
+    switches = {k: {"count": v["count"], "ports": {p: e for p, e in v["ports"].items() if e in board}}
+                for k, v in body["ports"].items() if k in board}
+    data.update(ports=switches, networks=nets, devices=devices, planned=planned, board=board,
                 links=_links(body["links"], set(board)))
 
 

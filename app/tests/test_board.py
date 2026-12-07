@@ -20,7 +20,7 @@ def drawn(c):
     b = c.get("/api/v1/design/board").json()
     for i, n in enumerate([*b["networks"], *b["items"], b["internet"]]):
         n["x"], n["y"] = (n["x"] if n["x"] is not None else i * 10), (n["y"] if n["y"] is not None else 5)
-    return {k: b[k] for k in ("version", "networks", "items", "links", "internet")}
+    return {k: b[k] for k in ("version", "networks", "items", "links", "internet", "ports")}
 
 
 def save(c, b):
@@ -142,7 +142,7 @@ def test_a_stale_or_invalid_board_is_refused(c):
 
 
 def test_what_you_have_is_on_the_map_with_its_cables_and_speeds(c):
-    assert c.get("/api/v1/home").json()["drawn"] == {"items": [], "links": []}
+    assert c.get("/api/v1/home").json()["drawn"] == {"items": [], "links": [], "ports": {}}
     b = drawn(c)
     pve = item(b, "pve1")["id"]
     b["items"] += [new(SW, "Desk switch", network=SEG.scope_id), new("new:later-1", "Later", status="plan")]
@@ -153,3 +153,39 @@ def test_what_you_have_is_on_the_map_with_its_cables_and_speeds(c):
     assert d["links"] == [["internet", SW], [SW, pve, 2500]]  # nothing to what isn't there yet
     assert drawn(c)["links"] == b["links"]
     assert save(c, {**drawn(c), "links": [[SW, pve, 0]]}).status_code == 422
+
+
+def test_saying_what_is_in_each_port_of_a_drawn_switch(c):
+    b = drawn(c)
+    pve, cam = item(b, "pve1")["id"], item(b, "10.20.0.30")["id"]
+    later = "new:later-1"
+    b["items"] += [new(SW, "Desk switch", network=SEG.scope_id), new(later, "Later", status="plan")]
+    b["links"] += [[SW, cam, 100], [SW, later], [SW, SEG.scope_id]]
+    save(c, b)
+
+    def plug(**body):
+        return c.put(f"/api/v1/design/ports/{SW}", json={"count": 8, **body})
+    assert plug(ports={"1": cam, "3": pve, "4": pve, "5": SW, "9": pve, "x": pve}).status_code == 200
+    d = c.get("/api/v1/home").json()["drawn"]
+    assert d["ports"][SW] == {"count": 8, "ports": {"1": cam, "3": pve}}  # each device once, real ports only
+    assert [SW, cam, 100] in d["links"] and [SW, pve] in d["links"]  # a speed set before is kept
+    plug(ports={"2": pve}, speeds={"2": 1000})
+    links = drawn(c)["links"]
+    assert [x for x in links if SW in x] == [[SW, later], [SW, SEG.scope_id], [SW, pve, 1000]]
+    assert c.put("/api/v1/design/ports/new:nobody-1", json={"count": 8}).status_code == 404
+    again = drawn(c)
+    assert again["ports"][SW]["ports"] == {"2": pve}
+    again["items"] = [i for i in again["items"] if i["id"] != pve]
+    save(c, again)
+    assert drawn(c)["ports"][SW]["ports"] == {}  # taken off the board: out of the port too
+
+
+def test_ports_work_before_the_board_was_ever_saved(c):
+    nodes = c.get("/api/v1/graph").json()["nodes"]
+    sw, pve = (next(n["id"] for n in nodes if n["name"] == x) for x in ("10.20.0.30", "pve1"))
+    c.put(f"/api/v1/design/ports/{sw}", json={"count": 5, "ports": {"1": pve}, "speeds": {"1": 2500}})
+    assert [sw, pve, 2500] in c.get("/api/v1/home").json()["drawn"]["links"]
+    links = drawn(c)["links"]
+    assert [sw, pve, 2500] in links and any(SEG.scope_id in x for x in links)
+    c.put(f"/api/v1/design/ports/{sw}", json={"count": 5, "ports": {}})
+    assert not [x for x in c.get("/api/v1/home").json()["drawn"]["links"] if sw in x and pve in x]

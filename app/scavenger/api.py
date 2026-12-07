@@ -26,6 +26,7 @@ from .model import design as designs
 from .model import public as publics
 from .model import remote as remotes
 from .model.classify import CATEGORIES, apply_classification, learn_key, product, vendors_of, web_links
+from .model.engine import live_entities
 from .model.graph import build_graph, display_name
 from .model.insights import insights, network_details, next_steps, router_state, summarise
 from .model.presence import presence
@@ -117,17 +118,27 @@ class BoardItem(Spot):
     status: str = Field(default="have", pattern=r"^(have|plan)$")
 
 
+Port = Annotated[str, Field(pattern=r"^[1-9][0-9]?$")]
+
+
+class SwitchPorts(BaseModel):
+    count: int = Field(ge=1, le=64)
+    ports: dict[str, str | None] = Field(default_factory=dict, max_length=64)
+    speeds: dict[str, Mbit] | None = Field(default=None, max_length=64)
+
+
+class BoardPorts(BaseModel):
+    count: int = Field(ge=1, le=64)
+    ports: dict[Port, str] = Field(default_factory=dict, max_length=64)
+
+
 class BoardIn(BaseModel):
     version: int
     networks: list[BoardNetwork] = Field(max_length=100)
     items: list[BoardItem] = Field(max_length=2000)
     links: list[tuple[str, str] | tuple[str, str, Mbit]] = Field(max_length=4000)
     internet: Spot
-
-
-class SwitchPorts(BaseModel):
-    count: int = Field(ge=1, le=64)
-    ports: dict[str, str | None] = Field(default_factory=dict)
+    ports: dict[str, BoardPorts] = Field(default_factory=dict, max_length=500)
 
 
 class DeviceExpect(BaseModel):
@@ -364,13 +375,16 @@ def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vaul
             designs.adopt(s, graph, summarise(s, graph))
             return design_view(s)
 
-    def change(s, note: str, fn) -> dict:  # noqa: ANN001
+    def revise(s, note: str, fn) -> designs.Design:  # noqa: ANN001
         d = designs.current(s)
         if d is None:
             raise HTTPException(404, "Start your design first.")
         data = json.loads(json.dumps(d.data or {}))
         fn(data)
-        designs.save(s, data, note)
+        return designs.save(s, data, note)
+
+    def change(s, note: str, fn) -> dict:  # noqa: ANN001
+        revise(s, note, fn)
         return design_view(s)
 
     @app.get("/api/v1/design/board", dependencies=signed_in)
@@ -480,16 +494,14 @@ def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vaul
     @app.put("/api/v1/design/ports/{switch_id}", dependencies=signed_in)
     def set_ports(switch_id: str, body: SwitchPorts) -> dict:
         with sessions.begin() as s:
-            graph = build_graph(s)
-            ids = {n["id"] for n in graph["nodes"]}
-            if switch_id not in ids:
-                raise HTTPException(404, "No such device.")
-            clean = {str(int(p)): e for p, e in body.ports.items()
-                     if str(p).isdigit() and 1 <= int(p) <= body.count and e in ids}
-
             def apply(data: dict) -> None:
-                data.setdefault("ports", {})[switch_id] = {"count": body.count, "ports": clean}
-            return change(s, "Changed switch ports", apply)
+                try:
+                    # Only the ids are needed, and the whole graph takes a moment: people fill in ports quickly.
+                    graph = {"nodes": [{"id": e.id} for e in live_entities(s)]} if "links" in data else build_graph(s)
+                    boards.plug(s, data, graph, network_details(s), switch_id, body.count, body.ports, body.speeds)
+                except boards.Invalid as e:
+                    raise HTTPException(404, str(e)) from None
+            return {"version": revise(s, "Changed switch ports", apply).version}
 
     # ---- integrations: OPNsense ---------------------------------------------------------------------
     def opnsense_status() -> dict:

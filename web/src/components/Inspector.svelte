@@ -3,7 +3,8 @@
   import { ago, iconPath, label } from '../lib/devices.js';
   import { state as doorState, working } from '../lib/doors.js';
   import { speed } from '../lib/layout.js';
-  let { id, onclose, onrouter, onproxmox, onopen, onedit, nodes = [], designExists = false, tailscale = null, ontailscale, doors = [], onchange } = $props();
+  import MapSwitch from './MapSwitch.svelte';
+  let { id, onclose, onrouter, onproxmox, onopen, onedit, home = null, designExists = false, tailscale = null, ontailscale, doors = [], onchange } = $props();
   let saving = $state(false);
   let tsError = $state('');
   async function notTailscale() {
@@ -20,20 +21,6 @@
     saving = false;
     onchange?.();
   }
-  let portCount = $state(5);
-  $effect(() => { if (d?.design?.ports?.count) portCount = d.design.ports.count; });
-  async function setPort(port, entity) {
-    saving = true;
-    const ports = { ...(d.design?.ports?.ports ?? {}) };
-    if (entity) ports[port] = entity; else delete ports[port];
-    await api(`/design/ports/${id}`, { method: 'PUT', body: { count: portCount, ports } });
-    d = await api(`/devices/${id}`);
-    saving = false;
-    onchange?.();
-  }
-  const others = $derived(nodes.filter((n) => n.id !== id && n.presence !== 'absent')
-    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })));
-
   let d = $state(null);
   let error = $state('');
   $effect(() => {
@@ -139,24 +126,9 @@
         <button class:on={d.design.expect === 'offline_ok'} disabled={saving} onclick={() => expect('offline_ok')}>May be off</button>
         <button class:on={d.design.expect === 'none'} disabled={saving} onclick={() => expect('none')}>Not in design</button>
       </div>
-      {#if d.category === 'switch'}
+      {#if d.category === 'switch' && home?.drawn}
         <h3 class="gh">Switch ports</h3>
-        <div class="row small">Ports
-          <select class="count" bind:value={portCount} onchange={() => setPort('1', d.design?.ports?.ports?.['1'] ?? null)}>
-            {#each [4, 5, 8, 10, 16, 24, 28, 48, 52] as c (c)}<option value={c}>{c}</option>{/each}
-          </select>
-        </div>
-        <ul class="ports">
-          {#each Array.from({ length: portCount }, (_, i) => String(i + 1)) as p (p)}
-            <li><span class="pn">{p}</span>
-              <select value={d.design?.ports?.ports?.[p] ?? ''} disabled={saving} onchange={(e) => setPort(p, e.currentTarget.value || null)}>
-                <option value="">Nothing / not sure</option>
-                {#each others as o (o.id)}<option value={o.id}>{o.name}</option>{/each}
-              </select></li>
-          {/each}
-        </ul>
-        <p class="small faint">From your design: this switch can't report what's plugged in, so Scavenger checks
-          that these devices are on the network, not which port they use.</p>
+        {#key id}<MapSwitch {id} {home} {onchange} />{/key}
       {/if}
     {/if}
     <dl>
@@ -190,10 +162,6 @@
   .gh { margin: 16px 0 8px; }
   .hw { margin-bottom: 8px; }
   .segmented { margin-bottom: 8px; }
-  .count { width: auto; margin-left: 8px; }
-  .ports { list-style: none; padding: 0; margin: 8px 0; display: flex; flex-direction: column; gap: 6px; }
-  .ports li { display: flex; gap: 10px; align-items: center; }
-  .pn { width: 20px; color: var(--text-2); font-variant-numeric: tabular-nums; }
   .nics { list-style: none; padding: 0; margin: 0 0 16px; display: flex; flex-direction: column; gap: 6px; }
   .nics li { display: flex; gap: 12px; align-items: baseline; }
   .nics li .mono { width: 64px; color: var(--text-2); }

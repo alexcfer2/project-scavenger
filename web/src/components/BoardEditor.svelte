@@ -7,6 +7,8 @@
   import BoardNetwork from './BoardNetwork.svelte';
   import { api } from '../lib/api.js';
   import * as G from '../lib/board.js';
+  import SwitchPorts from './SwitchPorts.svelte';
+  import { SPEEDS, pending, portsOf, relink } from '../lib/ports.js';
   import { speed } from '../lib/layout.js';
   import { CATEGORY, iconPath, label } from '../lib/devices.js';
 
@@ -17,7 +19,6 @@
   const KINDS = ['network', 'switch', 'access_point', 'router', 'server', 'nas', 'computer', 'camera', 'iot_other'];
   const kindName = (k) => (k === 'network' ? 'Network' : k === 'access_point' ? 'Wi-Fi' : label(k));
   const ROLE = { main: 'Everyday devices', servers: 'Servers', iot: 'Smart devices', guest: 'Guests', management: 'Management', other: 'Other' };
-  const SPEEDS = [100, 1000, 2500, 5000, 10000];
 
   let board = $state.raw(null); // the one truth; the canvas is drawn from it
   let nodes = $state.raw([]);
@@ -41,6 +42,8 @@
   const known = $derived(chosen ? G.measured(board, chosen) : null);
   const nameOf = (id) => (id === 'internet' ? 'Internet' : (board.items.find((i) => i.id === id) ?? board.networks.find((n) => n.id === id))?.name);
   const joined = $derived(ui.selected ? board?.links.filter((l) => l.includes(ui.selected)) ?? [] : []);
+  const deviceIds = $derived(new Set(board?.items.map((i) => i.id)));
+  const ports = $derived(item?.category === 'switch' ? portsOf(board.links, board.ports[item.id], item.id, deviceIds) : null);
   const spares = $derived(board ? board.spare.length + board.spare_networks.length : 0);
 
   function draw(b) {
@@ -77,6 +80,7 @@
 
   onMount(async () => {
     try {
+      await pending.flush?.();
       draw(G.settle(await api('/design/board')));
       await tick();
       setTimeout(() => {
@@ -92,7 +96,7 @@
     error = '';
     const pick = (o, ...keys) => Object.fromEntries(keys.map((k) => [k, o[k] ?? undefined]));
     try {
-      await api('/design/board', { method: 'PUT', body: { version: board.version, links: board.links, internet: board.internet,
+      await api('/design/board', { method: 'PUT', body: { version: board.version, links: board.links, internet: board.internet, ports: board.ports,
         networks: board.networks.map((n) => pick(n, 'id', 'name', 'vlan', 'role', 'x', 'y')).map((n) => ({ ...n, name: (n.name ?? '').slice(0, 60) })),
         items: board.items.map((i) => ({ ...pick(i, 'id', 'category', 'network', 'status', 'x', 'y'), name: i.name.slice(0, 60) })) } });
       onsaved?.();
@@ -253,6 +257,16 @@
     link = id;
     draw(board);
   }
+  function setPorts(v) {
+    const id = item.id;
+    change((b) => {
+      b.links = relink(b.links, id, v, deviceIds);
+      b.ports[id] = { count: v.count, ports: v.ports };
+      const me = b.items.find((k) => k.id === id);
+      const home = me.new && !me.network ? b.items.find((k) => k.network && !k.gateway && Object.values(v.ports).includes(k.id)) : null;
+      if (home) G.place(b, me, home.network); // a new switch joins the network of the first thing plugged into it
+    });
+  }
   function setSpeed(v) {
     const at = board.links.indexOf(chosen);
     change((b) => { b.links[at] = v ? [...b.links[at].slice(0, 2), v] : b.links[at].slice(0, 2); });
@@ -388,7 +402,7 @@
           {:else}<h2>{item.name}</h2>{/if}
           <label class="wide">Network<select value={item.network ?? ''} onchange={(e) => moveTo(e.currentTarget.value)}><option value="">None</option>{#each board.networks as n (n.id)}<option value={n.id}>{n.name}</option>{/each}</select></label>
         {/key}
-        {#if joined.length}<p class="small wide"><span class="muted">Connected to</span> {joined.map((l) => nameOf(l[0] === item.id ? l[1] : l[0])).join(', ')}</p>{/if}
+        {#if ports}<div class="wide"><SwitchPorts id={item.id} value={ports} things={board.items} measured={(e) => G.measured(board, [item.id, e])} onchange={setPorts} /></div>{:else if joined.length}<p class="small wide"><span class="muted">Connected to</span> {joined.map((l) => nameOf(l[0] === item.id ? l[1] : l[0])).join(', ')}</p>{/if}
         <div class="row"><button onclick={() => (ui.from = item.id)}>Connect</button><span class="grow"></span><button class="danger" onclick={remove}>Remove</button></div>
       </div>
     {:else if ui.selected === 'internet'}

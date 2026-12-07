@@ -11,6 +11,7 @@
   import DoorPanel from '../components/DoorPanel.svelte';
   import RemotePanel from '../components/RemotePanel.svelte';
   import ConnectProxmox from '../components/ConnectProxmox.svelte';
+  import MapSwitch from '../components/MapSwitch.svelte';
   import EditDevice from '../components/EditDevice.svelte';
   import DesignBoard from '../components/DesignBoard.svelte';
   import DesignPanel from '../components/DesignPanel.svelte';
@@ -157,8 +158,9 @@
             <button class="ghost back" onclick={() => (selected = null)}>‹ Back</button>
             <h2>{drawnItem.name}</h2>
             <p class="muted">You added this. Scavenger can't see it on the network.</p>
-            {#if plugged.length}<p><span class="muted">Connected to</span> {plugged.join(', ')}</p>{/if}
-            <button onclick={() => (drawing = true)}>Edit design</button>
+            {#if plugged.length && drawnItem.category !== 'switch'}<p><span class="muted">Connected to</span> {plugged.join(', ')}</p>{/if}
+            {#if drawnItem.category === 'switch'}{#key selected}<MapSwitch id={selected} {home} onchange={load} />{/key}{/if}
+            <button class="edit" onclick={() => (drawing = true)}>Edit design</button>
           </aside>
         {:else if selected && !/^(ts|cf|new):/.test(selected)}
           <Inspector id={selected} onclose={() => (selected = null)}
@@ -166,7 +168,7 @@
                      onproxmox={() => { panel = 'connect-proxmox'; selected = null; }}
                      onopen={(id) => (selected = id)}
                      onedit={(id) => { editIds = [id]; panel = 'edit'; selected = null; }}
-                     nodes={home.graph.nodes} designExists={home.design?.exists} tailscale={home.remote?.at_home[selected]}
+                     {home} designExists={home.design?.exists} tailscale={home.remote?.at_home[selected]}
                      doors={home.public?.doors.filter((x) => x.target?.id === selected) ?? []}
                      ontailscale={() => { panel = 'connect-tailscale'; selected = null; }} onchange={load} />
         {:else}
@@ -259,6 +261,8 @@
             border: 1px solid transparent; border-left: 3px solid var(--warn); }
   .design.clean { border-left-color: var(--positive); }
   .design:hover { box-shadow: var(--shadow-pop); }
+  .drawn { overflow-y: auto; }
+  .drawn .edit { margin-top: var(--s4); }
   .drawn .back { margin: -8px 0 8px -12px; }
   .step.soon { opacity: 0.85; }
   @media (max-width: 900px) {

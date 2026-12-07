@@ -3,6 +3,10 @@
 Scavenger reads this file from GitHub when you ask it to check for updates, so keep the format: newest first, one
 `## version - date` heading each, and plain one-line bullets.
 
+## 0.6.2 - 2026-12-07
+
+- Switches: say how many ports, then choose what's in each one; the lines draw themselves
+
 ## 0.6.1 - 2026-12-07
 
 - Switches you add appear on the map, with lines to everything plugged into them
