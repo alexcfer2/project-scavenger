@@ -20,3 +20,26 @@ jobs:
       - run: docker compose --profile dev build test
       - run: docker compose --profile dev run --rm test
       - run: docker compose --profile dev run --rm test ruff check --no-cache .
+
+  site:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      COMPOSE_FILE: compose.yaml:compose.dev.yaml
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: The website builds
+        run: cd web && npm ci --no-audit --no-fund && npm run site && test -s site-dist/demo/index.html
+      - name: The made-up home still works, and the saved answers still have its shape
+        run: |
+          docker compose --profile dev build test
+          docker run --rm --network none --tmpfs /data:uid=10001 -e SCAVENGER_DATA=/data -e PYTHONPATH=/src/app -v "$PWD/tools/demo:/demo:ro" \
+            scavenger-dev:latest python /demo/capture.py > /tmp/now.json
+          python3 - <<'PY'
+          import json
+          old, new = (json.load(open(p))["answers"] for p in ("web/site/demo/fixtures.json", "/tmp/now.json"))
+          for path in ("/home", "/design", "/design/board", "/health", "/security", "/version"):
+              assert set(old[path]) == set(new[path]), f"{path} changed: run tools/demo/capture.py again. {set(old[path]) ^ set(new[path])}"
+          PY

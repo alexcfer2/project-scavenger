@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Scavenger: know what's on your home network</title>
+    <meta name="description" content="Scavenger finds everything on your home network, draws how it's connected, and tells you in plain English what needs attention. Free, open source, and runs at home." />
+    <link rel="canonical" href="https://scavenger.brazuca.work/" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://scavenger.brazuca.work/" />
+    <meta property="og:title" content="Scavenger: know what's on your home network" />
+    <meta property="og:description" content="A free map of your home network that tells you, in plain English, what needs attention. Try the live demo." />
+    <meta property="og:image" content="https://scavenger.brazuca.work/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="stylesheet" href="./home.css" />
+  </head>
+  <body>
+    <header class="top wrap">
+      <a class="brand" href="/"><img src="/icon.svg" alt="" width="34" height="34" />Scavenger</a>
+      <nav aria-label="Main"><a href="/demo/">Demo</a><a href="#install">Install</a><a href="https://github.com/alexcfer2/project-scavenger">GitHub</a></nav>
+    </header>
+
+    <main>
+      <section class="hero wrap">
+        <h1>Know what's on your&nbsp;home network</h1>
+        <p class="lead">Scavenger finds everything, draws how it's connected, and tells you in plain English what needs attention.</p>
+        <p class="cta"><a class="go" href="/demo/">Try the live demo</a><a class="alt" href="#install">Install it</a></p>
+        <p class="fine">Free and open source. Runs at home. Only looks, never touches.</p>
+        <a class="shot" href="/demo/" aria-label="Open the live demo">
+          <picture>
+            <source media="(prefers-color-scheme: dark)" srcset="../../docs/images/map-dark.png" />
+            <img src="../../docs/images/map-light.png" width="2960" height="1640" alt="Scavenger's map of a made-up home: the internet, a router, and three networks of devices, beside a list of things worth attention" />
+          </picture>
+        </a>
+      </section>
+
+      <section class="wrap">
+        <h2>The sort of thing it tells you</h2>
+        <div class="told">
+          <article><h3>Your password manager is open to the internet</h3><p>Anyone can reach its login. Here's what to check, and the safest fix.</p></article>
+          <article><h3>Your router's link runs at 100&nbsp;Mbit/s</h3><p>A tenth of what it should. Usually a worn cable or a loose connector.</p></article>
+          <article><h3>The garage camera keeps dropping out</h3><p>It missed 11% of checks in the last six hours. Probably weak Wi&#8209;Fi.</p></article>
+          <article><h3>Cameras share a network with your computers</h3><p>If one is hacked, it can reach the rest. Here's how people separate them.</p></article>
+        </div>
+      </section>
+
+      <section class="wrap feature">
+        <div>
+          <h2>Draw it the way you want it</h2>
+          <p>Add the switch nothing can see and say what's in each port. Plan a guest network and drag devices into it.</p>
+          <p>Scavenger remembers, and tells you when reality drifts: something missing, something new, something in the wrong place.</p>
+        </div>
+        <img loading="lazy" src="../../docs/images/design.png" width="2960" height="1640" alt="The drawing board: networks as boxes, and a switch being connected port by port" />
+      </section>
+
+      <section class="wrap feature flip">
+        <div>
+          <h2>See what's slow, and when</h2>
+          <p>Which devices respond slowly, drop out or go quiet, over a day, a week or a month.</p>
+          <p>Test how fast any phone or computer really is, from its browser. Test your internet every night, and keep the history.</p>
+        </div>
+        <img loading="lazy" src="../../docs/images/device.png" width="2960" height="1640" alt="A camera's panel with a graph of its response time and missed checks" />
+      </section>
+
+      <section class="wrap">
+        <h2>Safe to let in</h2>
+        <div class="safe">
+          <div><h3>It only looks</h3><p>No password guessing, no attacks, no changes. It asks for keys that can only read.</p></div>
+          <div><h3>It stays home</h3><p>Your map lives on your machine. No account, no tracking, and nothing sent out unless you switch it on.</p></div>
+          <div><h3>It's gentle</h3><p>Built not to set off intrusion detectors like CrowdSec. Everything it sends is <a href="https://github.com/alexcfer2/project-scavenger/blob/main/docs/NETWORK-SAFETY.md">written down</a>.</p></div>
+          <div><h3>It's open</h3><p>Read <a href="https://github.com/alexcfer2/project-scavenger">all of the code</a>, and <a href="https://github.com/alexcfer2/project-scavenger/blob/main/docs/THREAT-MODEL.md">what it can't protect against</a>.</p></div>
+        </div>
+      </section>
+
+      <section class="wrap">
+        <h2>Better with what you already run</h2>
+        <p class="lead small">It works on its own. Connect any of these and the map fills in.</p>
+        <ul class="chips"><li>OPNsense</li><li>Proxmox</li><li>Docker</li><li>Synology</li><li>Cloudflare Tunnel</li><li>Tailscale</li><li>WireGuard</li></ul>
+        <p class="fine">Planned: UniFi, pfSense, TrueNAS, Unraid. <a href="https://github.com/alexcfer2/project-scavenger/issues/new/choose">Tell us what you need</a>.</p>
+      </section>
+
+      <section class="wrap" id="install">
+        <div class="install">
+          <h2>Install it</h2>
+          <p>On a Linux machine with Docker: a mini PC, a Proxmox container, or a Raspberry Pi 4 or newer.</p>
+          <div class="code">
+            <button type="button" id="copy">Copy</button>
+            <pre id="commands" tabindex="0">mkdir scavenger && cd scavenger
+curl -fsSLO https://raw.githubusercontent.com/alexcfer2/project-scavenger/main/compose.yaml
+docker compose up -d
+docker logs scavenger 2>&1 | grep "Setup code"</pre>
+          </div>
+          <p>Then open <code>http://that-machine:8088</code> and enter the code. <a href="https://github.com/alexcfer2/project-scavenger#install">More help</a></p>
+          <p class="fine">Docker on a Mac or Windows PC won't work: it can't see your real network.</p>
+        </div>
+      </section>
+
+      <section class="wrap early">
+        <h2>It's early. Tell us what it gets wrong.</h2>
+        <p>Scavenger is new, and every network is different. Try it on yours and <a href="https://github.com/alexcfer2/project-scavenger/issues/new/choose">tell us how it went</a>, good or bad.</p>
+      </section>
+    </main>
+
+    <footer class="wrap">
+      <span>From the <a href="https://www.brazuca.work">brazuca.work</a> development team. Coded with help from Claude.</span>
+      <span><a href="https://github.com/alexcfer2/project-scavenger">GitHub</a> · <a href="https://github.com/alexcfer2/project-scavenger/blob/main/LICENSE">AGPL-3.0</a></span>
+    </footer>
+    <script type="module" src="./home.js"></script>
+  </body>
+</html>

@@ -1,4 +1,4 @@
-"""A made-up home, run through Scavenger's real code. For screenshots: nothing here exists.
+"""A made-up home, run through Scavenger's real code, for screenshots and the demo site: nothing here exists.
 
     docker run --rm -i -p 127.0.0.1:8090:8090 --tmpfs /data scavenger:latest python - < tools/demo/demo.py
 
@@ -262,8 +262,8 @@ def build():
             s.add(SpeedTest(kind="internet", at=NOW - dt.timedelta(days=i - 0.8), down=random.uniform(870, 940), up=random.uniform(340, 380), ping=6))
         for name, down, up, hours in (("office-desktop", 941, 936, 2), ("family-laptop", 412, 388, 3), ("sams-phone", 287, 241, 26)):
             s.add(SpeedTest(kind="device", entity_id=ids[name], at=NOW - dt.timedelta(hours=hours), down=down, up=up, ping=3))
-    return app
+    return app, send
 
 
 if __name__ == "__main__":
-    uvicorn.run(build(), host="0.0.0.0", port=8090, log_level="warning")  # noqa: S104
+    uvicorn.run(build()[0], host="0.0.0.0", port=8090, log_level="warning")  # noqa: S104
