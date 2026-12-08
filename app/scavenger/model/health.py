@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
-from .store import PingBucket, now
+from .store import PingBucket, Setting, now
 
 RECENT, USUAL = timedelta(hours=6), timedelta(days=7)
 OFF_AFTER = timedelta(minutes=30)
@@ -48,6 +48,18 @@ def view(s: Session, graph: dict, at: datetime | None = None) -> dict[str, dict]
         out[n["id"]] = {"state": state, "why": why, "ms": round(ms, 1) if ms is not None else None,
                         "loss": round(loss, 1), "usual": round(usual, 1), "last_ok": last_ok.isoformat()}
     return out
+
+
+def quiet(s: Session, graph: dict) -> set[str]:
+    """Kept-on devices that stopped answering: half an hour's warning instead of three scans'. None if most did at
+    once: then it's Scavenger that lost its connection, or the network itself, and naming every device helps nobody."""
+    tracking = s.get(Setting, "health")
+    if not tracking or not tracking.value.get("ping"):
+        return set()
+    v = view(s, graph)
+    kept_on = {n["id"] for n in graph["nodes"] if n["category"] in ALWAYS_ON and n["id"] in v}
+    off = {e for e in kept_on if v[e]["state"] == "off"}
+    return set() if len(off) > 3 and len(off) > len(kept_on) / 2 else off
 
 
 def _time(v: datetime | str) -> datetime:

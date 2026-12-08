@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from . import __version__, api_docker, api_health, api_nas, api_security, api_wireguard
+from . import __version__, api_alerts, api_docker, api_health, api_nas, api_security, api_wireguard
 from .auth import COOKIE, Accounts, RateLimiter, SetupCode, password_problem
 from .discovery.scan import Scanner
 from .integrations import cloudflare, nas, opnsense, proxmox, tailscale
@@ -43,7 +43,7 @@ from .model.insights import (
     summarise,
 )
 from .model.presence import presence
-from .model.store import Coverage, Entity, Fact, IdentifierRow, Integration, Run, Setting, User, now
+from .model.store import ApiKey, Coverage, Entity, Fact, IdentifierRow, Integration, Run, Setting, User, now
 from .monitor import Monitor
 from .updates import Updates
 from .vault import Vault
@@ -367,6 +367,8 @@ def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vaul
                 c = connections.setdefault(r.kind.split(":")[0], {"count": 0, "error": False})
                 c["count"] += 1
                 c["error"] = c["error"] or bool(r.error)
+            if keys := s.scalars(select(ApiKey.id)).all():
+                connections["homeassistant"] = {"count": len(keys), "error": False}
             steps = [st for st in next_steps(graph, connected(), bool(router_state(s).get("tailscale")),
                                                 docker_apps.wireguard(apps))
                      if not (st["id"] == "design" and design["exists"])]
@@ -718,6 +720,7 @@ def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vaul
             raise HTTPException(400, status["error"])
         return status
 
+    api_alerts.add_routes(app, scanner, signed_in, secure, client)
     api_docker.add_routes(app, scanner, signed_in, docker_transport)
     api_health.add_routes(app, scanner, signed_in, monitor)
     api_nas.add_routes(app, scanner, signed_in, vault, nas_reader)

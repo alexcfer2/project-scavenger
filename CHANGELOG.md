@@ -3,6 +3,11 @@
 Scavenger reads this file from GitHub when you ask it to check for updates, so keep the format: newest first, one
 `## version - date` heading each, and plain one-line bullets.
 
+## 0.12.0 - 2026-12-08
+
+- Home Assistant: differences from your design and alerts, on your dashboards and phone
+- With ping tracking on, a missing device is noticed in about half an hour
+
 ## 0.11.3 - 2026-12-08
 
 - A link to send feedback, under your account > Scavenger version

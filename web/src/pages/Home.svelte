@@ -12,6 +12,7 @@
   import VpnPanel from '../components/VpnPanel.svelte';
   import HealthPanel from '../components/HealthPanel.svelte';
   import SecurityPanel from '../components/SecurityPanel.svelte';
+  import ConnectHomeAssistant from '../components/ConnectHomeAssistant.svelte';
   import ConnectNas from '../components/ConnectNas.svelte';
   import ConnectDocker from '../components/ConnectDocker.svelte';
   import VersionPanel from '../components/VersionPanel.svelte';
@@ -177,6 +178,8 @@
           <HealthPanel h={health} nodes={home.graph.nodes} onclose={() => (panel = null)} onchange={(v) => { health = v; load(); }} onopen={(id) => { selected = id; panel = null; }} />
         {:else if panel === 'connect-wireguard'}
           <ConnectWireguard nodes={home.graph.nodes} onclose={() => (panel = null)} onchange={load} />
+        {:else if panel === 'connect-ha'}
+          <ConnectHomeAssistant onclose={() => (panel = null)} onchange={load} />
         {:else if panel === 'connect-nas'}
           <ConnectNas nodes={home.graph.nodes} device={dockerFor} onclose={() => (panel = null)} onchange={load} onopen={(id) => { selected = id; panel = null; }} />
         {:else if panel === 'connect-docker'}

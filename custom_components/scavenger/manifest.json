@@ -1,0 +1,12 @@
+{
+  "domain": "scavenger",
+  "name": "Scavenger",
+  "codeowners": ["@alexcfer2"],
+  "config_flow": true,
+  "documentation": "https://github.com/alexcfer2/project-scavenger/blob/main/docs/guides/HOME-ASSISTANT.md",
+  "integration_type": "service",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/alexcfer2/project-scavenger/issues",
+  "requirements": [],
+  "version": "0.12.0"
+}

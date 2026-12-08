@@ -6,6 +6,7 @@
     ['proxmox', 'connect-proxmox', 'Proxmox', 'VMs and containers'],
     ['docker', 'connect-docker', 'Docker', 'The apps on your machines'],
     ['nas', 'connect-nas', 'NAS', 'Synology: storage, health and network ports'],
+    ['homeassistant', 'connect-ha', 'Home Assistant', 'Alerts on your phone and dashboards'],
     ['tailscale', 'connect-tailscale', 'Tailscale', 'Devices that reach you from afar'],
     ['wg', 'connect-wireguard', 'WireGuard', 'Who has a key to your network'],
     ['cloudflare', 'connect-cloudflare', 'Cloudflare', 'What the internet can reach'],

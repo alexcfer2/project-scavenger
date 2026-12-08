@@ -72,6 +72,7 @@ All optional. Each one adds to the map, and Scavenger shows you how to make a ke
 | **Cloudflare Tunnel** | What the whole internet can reach, and whether it asks for a login |
 | **Tailscale** | Devices that reach you from elsewhere |
 | **WireGuard** (Linux; wg-easy in beta) | Who has a key to your network |
+| **[Home Assistant](docs/guides/HOME-ASSISTANT.md)** | Sends differences and alerts to your dashboards and phone |
 
 Planned: UniFi, pfSense, TrueNAS, Unraid and other hypervisors.
 [Tell us what you need](https://github.com/alexcfer2/project-scavenger/issues/new/choose).

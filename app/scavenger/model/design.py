@@ -156,6 +156,9 @@ def findings(s: Session, graph: dict, design: Design) -> list[dict]:
     for eid, spec in data.get("devices", {}).items():
         designed[_resolve(s, eid)] = spec
 
+    from . import health
+    quiet = health.quiet(s, graph)
+
     # Devices in the design
     for eid, spec in designed.items():
         n = nodes.get(eid)
@@ -166,6 +169,9 @@ def findings(s: Session, graph: dict, design: Design) -> list[dict]:
             out.append(Finding(f"missing:{eid}", "missing", f"{label} is missing",
                                "It's in your design but hasn't answered in the last few successful scans.",
                                [eid] if n else [], ["remove", "ignore"]))
+        elif eid in quiet:
+            out.append(Finding(f"missing:{eid}", "missing", f"{label} is missing",
+                               "It's in your design but stopped answering pings.", [eid], ["remove", "ignore"]))
         elif n["presence"] in ("unknown", "stale"):
             out.append(Finding(f"unknown:{eid}", "unknown", f"Can't confirm {label}",
                                "Scavenger hasn't been able to check the network it belongs on recently.", [eid],

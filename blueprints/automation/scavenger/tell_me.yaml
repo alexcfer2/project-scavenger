@@ -1,0 +1,41 @@
+blueprint:
+  name: Scavenger - tell me when my network changes
+  description: A notification on your phone when something differs from your design, or needs a look.
+  domain: automation
+  source_url: https://github.com/alexcfer2/project-scavenger/blob/main/blueprints/automation/scavenger/tell_me.yaml
+  input:
+    phone:
+      name: Phone
+      description: A phone with the Home Assistant app.
+      selector:
+        device:
+          filter:
+            - integration: mobile_app
+    about:
+      name: Tell me about
+      default: [difference, alert]
+      selector:
+        select:
+          multiple: true
+          options:
+            - { label: New differences from my design, value: difference }
+            - { label: New things to look at, value: alert }
+            - { label: Differences that went away, value: difference_resolved }
+            - { label: Things that went away, value: alert_resolved }
+mode: queued
+max: 10
+variables:
+  about: !input about
+triggers:
+  - trigger: event
+    event_type: scavenger_change
+conditions:
+  - "{{ trigger.event.data.type in about }}"
+actions:
+  - domain: mobile_app
+    type: notify
+    device_id: !input phone
+    title: "{{ 'Resolved: ' if trigger.event.data.type.endswith('resolved') }}{{ trigger.event.data.title }}"
+    message: "{{ trigger.event.data.explanation or 'Scavenger' }}"
+    data:
+      group: scavenger

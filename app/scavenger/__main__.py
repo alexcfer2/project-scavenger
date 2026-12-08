@@ -55,7 +55,8 @@ def main() -> None:
     monitor = Monitor(engine)
     app = create_app(scanner, setup, vault=vault, updates=updates, monitor=monitor, https_port=cfg.https_port or None)
     secure = https.prepare(app, cfg.data_dir / "keys", cfg.https_port) if cfg.https_port else None
-    app.state.secure["port"] = cfg.https_port if secure else None
+    app.state.secure |= {"port": cfg.https_port if secure else None,
+                         "fingerprint": https.fingerprint(cfg.data_dir / "keys")}
 
     @asynccontextmanager
     async def lifespan(_app):  # noqa: ANN001, ANN202

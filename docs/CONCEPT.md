@@ -148,3 +148,4 @@ After MVP: router/SNMP/Docker/HA integrations, notifications, community features
 | D21 | More systems | Order: Docker, NAS (Synology first), then UniFi, WireGuard, pfSense and other routers, other hypervisors (2026-12-07) |
 | D22 | Feedback | GitHub forms only, linked from the app (2026-12-08; settles D15) |
 | D23 | Website | https://scavenger.brazuca.work: a homepage and a live demo, static files only (the real app on saved answers about a made-up home). Kept in its own private repository. Same look as the brazuca.work family's other sites (2026-12-08) |
+| D24 | Home Assistant | An integration (in `custom_components`) that shows differences from the design, and alerts. Home Assistant reads Scavenger with a key that can read nothing else; Scavenger gets no access to Home Assistant. An add-on may follow (2026-12-08) |

@@ -192,6 +192,17 @@ class Setting(Base):
     value: Mapped[dict[str, Any]] = mapped_column(default=dict)
 
 
+class ApiKey(Base):
+    """A key for another program (Home Assistant) to read alerts. Only its hash is stored."""
+
+    __tablename__ = "api_keys"
+    id: Mapped[str] = mapped_column(String(12), primary_key=True)
+    name: Mapped[str] = mapped_column(String(40))
+    key_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=now)
+    last_used: Mapped[datetime | None] = mapped_column(UTCDateTime())
+
+
 class PingBucket(Base):
     """A quarter of an hour of pings to one device."""
 

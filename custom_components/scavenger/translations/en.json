@@ -1,0 +1,68 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect Scavenger",
+        "description": "In Scavenger, open Connections > Home Assistant, create a code, and paste it here.",
+        "data": {
+          "code": "Code"
+        }
+      },
+      "reconfigure": {
+        "title": "Connect Scavenger",
+        "description": "If Scavenger moved, create a new code there and paste it here.",
+        "data": {
+          "code": "Code"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Connect Scavenger",
+        "description": "Scavenger no longer accepts the old code. Create a new one there and paste it here.",
+        "data": {
+          "code": "Code"
+        }
+      }
+    },
+    "error": {
+      "bad_code": "That isn't a code from Scavenger. Copy all of it.",
+      "invalid_auth": "Scavenger doesn't accept that code. Create a new one.",
+      "cannot_connect": "Couldn't reach Scavenger. Is it running, at the same address as when you made the code?"
+    },
+    "abort": {
+      "already_configured": "That Scavenger is already connected.",
+      "reauth_successful": "Connected again.",
+      "reconfigure_successful": "Connected again."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "differences": {
+        "name": "Differences from design",
+        "unit_of_measurement": "differences"
+      },
+      "alerts": {
+        "name": "Things to look at",
+        "unit_of_measurement": "alerts"
+      },
+      "devices": {
+        "name": "Devices",
+        "unit_of_measurement": "devices"
+      }
+    },
+    "event": {
+      "change": {
+        "name": "Change",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "difference": "New difference",
+              "difference_resolved": "Difference resolved",
+              "alert": "New alert",
+              "alert_resolved": "Alert resolved"
+            }
+          }
+        }
+      }
+    }
+  }
+}

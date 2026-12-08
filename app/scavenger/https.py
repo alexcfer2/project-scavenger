@@ -68,6 +68,16 @@ def certificate(keys: Path) -> tuple[Path, Path]:
     return cert, key
 
 
+def fingerprint(keys: Path) -> str | None:
+    """Of the certificate Scavenger made itself. Your own renews often and can be checked the normal way."""
+    if os.environ.get("SCAVENGER_TLS_CERT"):
+        return None
+    try:
+        return x509.load_pem_x509_certificate((keys / "https.crt").read_bytes()).fingerprint(hashes.SHA256()).hex()
+    except (OSError, ValueError):
+        return None
+
+
 class Second(uvicorn.Server):
     """Runs beside the main server, which handles being told to stop."""
 
