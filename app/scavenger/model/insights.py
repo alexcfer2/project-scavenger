@@ -13,8 +13,7 @@ from dataclasses import asdict, dataclass, field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .identity import _canonical
-from .store import Coverage, Fact, IdentifierRow, Integration, Run, Setting
+from .store import Coverage, Fact, Integration, Run, Setting
 
 LEVELS = {"action": 3, "worth_a_look": 2, "info": 1}
 SMART = {"camera", "iot_other", "smart_plug_switch", "sensor_hub", "tv_media", "speaker_assistant"}
@@ -124,14 +123,13 @@ def network_ports(s: Session, graph: dict) -> dict[str, list[dict]]:
                                     if any(_within(a, d["subnet"]) for a in p["addresses"])]}
                         for p in box["ports"]]
 
-    row = s.get(Integration, "proxmox")
+    from ..integrations import hypervisor_sync
     live = {n["id"] for n in graph["nodes"]}
-    for node, nics in ((row.state or {}) if row else {}).get("node_nics", {}).items():
-        ident = s.scalars(select(IdentifierRow).where(IdentifierRow.type == "integration_id",
-                                                      IdentifierRow.value == f"pve-node/{node}",
-                                                      IdentifierRow.active.is_(True))).first()
-        eid = ident and _canonical(s, ident.entity_id)
-        if eid in live and nics and eid not in out:
+    for eid in live - set(out):
+        if not (found := hypervisor_sync.node_of(s, eid)):
+            continue
+        row, node = found
+        if nics := (row.state or {}).get("node_nics", {}).get(node):
             out[eid] = [{"nic": n["nic"], "wan": False, "used": n["used"],
                          "scopes": [d["scope"] for d in details
                                     if any(_within(a, d["subnet"]) for a in n["addresses"])]}
@@ -371,7 +369,7 @@ def next_steps(graph: dict, connected: set[str] = frozenset(), uses_tailscale: b
     if "opnsense" not in connected:
         steps.append(NextStep("connect-router", "Connect your router",
                               "See every network and device, not just this one", 2, available=True))
-    if any(n["category"] == "hypervisor" for n in nodes) and "proxmox" not in connected:
+    if any(n["category"] == "hypervisor" for n in nodes) and not any(k.split(":")[0] == "proxmox" for k in connected):
         steps.append(NextStep("connect-proxmox", "Connect Proxmox", "See which VMs and containers run where", 1,
                               available=True))
     if uses_tailscale and "tailscale" not in connected:

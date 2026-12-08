@@ -91,7 +91,8 @@ def test_connect_places_guests_on_their_host(env):
     assert SECRET not in r.text
     asyncio.run(sc.run_once())  # the next scan includes Proxmox
     st = c.get("/api/v1/integrations/proxmox").json()
-    assert st["connected"] and st["nodes"] == ["pve1"] and st["guests"] == 2 and st["running"] == 1
+    h = st["hosts"][0]
+    assert st["connected"] and h["nodes"] == ["pve1"] and h["guests"] == 2 and h["running"] == 1
     with sc.engine.sessions.begin() as s:
         nodes = build_graph(s)["nodes"]
     hosts = [n for n in nodes if n["category"] == "hypervisor"]
@@ -126,3 +127,95 @@ def test_a_node_first_seen_without_its_network_still_merges_with_the_scanned_dev
     with sc.engine.sessions.begin() as s:
         hosts = [n for n in build_graph(s)["nodes"] if n["category"] == "hypervisor"]
     assert len(hosts) == 1 and hosts[0]["presence"] == "present"
+
+
+def two(request: httpx.Request) -> httpx.Response:
+    """A second, unrelated Proxmox at pve2.test, whose numbers are the same as the first's."""
+    if request.url.host != "pve2.test":
+        return fake_proxmox(request)
+    other = {
+        "/api2/json/access/permissions": {"/": {"Sys.Audit": 1}},
+        "/api2/json/cluster/resources": [
+            {"type": "node", "node": "pve1", "status": "online"},
+            {"type": "lxc", "vmid": 105, "name": "payroll", "node": "pve1", "status": "running"}],
+        "/api2/json/nodes/pve1/network": [{"iface": "vmbr0", "type": "bridge", "address": "10.20.0.60"}],
+        "/api2/json/nodes/pve1/lxc/105/config": {"net0": "name=eth0,bridge=vmbr0,hwaddr=BC:24:11:00:00:61,ip=dhcp"},
+    }.get(request.url.path)
+    return httpx.Response(200, json={"data": other}) if other is not None else httpx.Response(404)
+
+
+@pytest.fixture
+def both(tmp_path):
+    net = FakeNet()
+    net.hosts |= {"10.20.0.50": "BC:24:11:00:00:50",
+                  "10.20.0.60": "0C:11:22:00:00:60", "10.20.0.61": "BC:24:11:00:00:61"}
+    net.ports["10.20.0.60"] = [22, 8006]
+    from scavenger.config import Config
+    from scavenger.model.engine import Engine
+    from scavenger.model.store import open_store
+    transport, vault, engine = httpx.MockTransport(two), Vault(tmp_path / "k"), Engine(open_store())
+    sc = Scanner(Config(mdns_seconds=1), engine, segments=lambda: [SEG], arp=net.arp, tcp=net.tcp, mdns=net.mdns,
+                 rdns=net.rdns, web=net.web, hypervisor=lambda run: hypervisor_sync.sync(engine, vault, run, transport))
+    asyncio.run(sc.run_once())
+    setup = SetupCode(tmp_path)
+    c = TestClient(create_app(sc, setup, web_dir=tmp_path / "noweb", vault=vault, proxmox_transport=transport),
+                   base_url="http://scavenger.test")
+    c.post("/api/v1/setup", json={"code": setup.get_or_create(), "name": "A", "username": "a", "password": PASSWORD})
+    c.sc = sc
+    return c
+
+
+def add(c, host):
+    return c.post("/api/v1/integrations/proxmox", json={"url": f"https://{host}.test:8006", "token_id": TOKEN,
+                                                        "secret": SECRET})
+
+
+def test_two_unrelated_proxmoxes_with_the_same_names_and_numbers(both):
+    c = both
+    assert add(c, "pve").status_code == 200
+    assert len(c.get("/api/v1/integrations/proxmox").json()["suggested"]) == 2
+    assert len(add(c, "pve2").json()["hosts"]) == 2 and len(add(c, "pve2").json()["hosts"]) == 2
+    asyncio.run(c.sc.run_once())
+    nodes = {n["name"]: n for n in c.get("/api/v1/graph").json()["nodes"]}
+    immich, payroll = nodes["immich"], nodes["payroll"]  # both are number 105
+    assert immich["id"] != payroll["id"] and immich["host"]["id"] != payroll["host"]["id"]
+    assert len([n for n in c.get("/api/v1/graph").json()["nodes"] if n["category"] == "hypervisor"]) == 2
+
+    def guests(n):
+        return {g["name"] for g in c.get(f"/api/v1/devices/{n['host']['id']}").json()["guests"]}
+    assert guests(immich) == {"immich", "win11"} and guests(payroll) == {"payroll"}
+    st = c.get("/api/v1/integrations/proxmox").json()
+    assert st["suggested"] == [] and {h["guests"] for h in st["hosts"]} == {1, 2}
+    assert c.get("/api/v1/home").json()["connections"]["proxmox"]["count"] == 2
+    second = next(h["id"] for h in st["hosts"] if h["id"] != "main")
+    assert c.post(f"/api/v1/integrations/proxmox/{second}/check").status_code == 200
+    left = c.delete(f"/api/v1/integrations/proxmox/{second}").json()["hosts"]
+    assert [h["id"] for h in left] == ["main"]
+    assert c.post("/api/v1/integrations/proxmox/nope/check").status_code == 404
+
+
+def test_ones_trouble_does_not_hide_the_other(both, monkeypatch):
+    c = both
+    add(c, "pve")
+    add(c, "pve2")
+    real = hypervisor_sync._sync_one
+
+    def broken(engine, vault, run, kind, transport=None):
+        if kind == "proxmox":
+            raise RuntimeError("boom")
+        return real(engine, vault, run, kind, transport)
+    monkeypatch.setattr(hypervisor_sync, "_sync_one", broken)
+    asyncio.run(c.sc.run_once())
+    assert "payroll" in {n["name"] for n in c.get("/api/v1/graph").json()["nodes"]}
+
+
+def test_a_second_server_of_a_connected_cluster_is_explained(env, monkeypatch):
+    c, sc = env
+    monkeypatch.setitem(API, "/api2/json/cluster/status", [{"type": "cluster", "name": "home"},
+                                                             {"type": "node", "name": "pve1"}])
+    assert add(c, "pve").status_code == 200
+    r = add(c, "pve-other")
+    assert r.status_code == 400 and "cluster home" in r.json()["detail"]
+    asyncio.run(sc.run_once())
+    # the same after a scan; and connecting the very same one again is fine
+    assert add(c, "pve-other").status_code == 400 and add(c, "pve").status_code == 200

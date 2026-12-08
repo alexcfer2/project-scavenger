@@ -162,7 +162,7 @@ def findings(s: Session, graph: dict, design: Design) -> list[dict]:
     # Devices in the design
     for eid, spec in designed.items():
         n = nodes.get(eid)
-        label = spec.get("name") or (n or {}).get("name") or "A device"
+        label = (n or {}).get("name") or spec.get("name") or "A device"
         if spec.get("expect") == "offline_ok":
             continue
         if n is None or n["presence"] == "absent":

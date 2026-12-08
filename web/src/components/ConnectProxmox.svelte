@@ -3,6 +3,7 @@
   let { onclose, onchange } = $props();
 
   let st = $state(null);
+  let adding = $state(false);
   let url = $state('');
   let tokenId = $state('');
   let secret = $state('');
@@ -11,44 +12,40 @@
 
   async function load() {
     st = await api('/integrations/proxmox');
-    if (!url) url = st.url ?? st.suggested_url ?? '';
+    adding = !st.hosts.length;
+    if (adding && !url) url = st.suggested[0]?.url ?? '';
   }
   $effect(() => { load().catch((e) => (error = e.message)); });
 
-  async function connect(e) {
-    e.preventDefault();
+  async function run(fn) {
     busy = true;
     error = '';
     try {
-      st = await api('/integrations/proxmox', { method: 'POST', body: { url, token_id: tokenId, secret } });
-      secret = '';
+      st = await fn();
       onchange?.();
       setTimeout(() => onchange?.(), 15000); // the scan it started brings the VMs and containers in
-    } catch (err) {
-      error = err.message;
-    }
-    busy = false;
+      return true;
+    } catch (e) {
+      error = e.message;
+      return false;
+    } finally { busy = false; }
   }
-
-  async function recheck() {
-    busy = true;
+  function add(to = '') {
+    url = to;
+    tokenId = '';
+    secret = '';
     error = '';
-    try {
-      st = await api('/integrations/proxmox/check', { method: 'POST' });
-      onchange?.();
-      setTimeout(() => onchange?.(), 15000);
-    } catch (err) {
-      error = err.message;
-      await load();
+    adding = true;
+  }
+  async function connect(e) {
+    e.preventDefault();
+    if (await run(() => api('/integrations/proxmox', { method: 'POST', body: { url, token_id: tokenId, secret } }))) {
+      secret = '';
+      adding = false;
     }
-    busy = false;
   }
-
-  async function disconnect() {
-    await api('/integrations/proxmox', { method: 'DELETE' });
-    await load();
-    onchange?.();
-  }
+  const recheck = (id) => run(() => api(`/integrations/proxmox/${id}/check`, { method: 'POST' }));
+  const forget = (id) => run(() => api(`/integrations/proxmox/${id}`, { method: 'DELETE' }));
 </script>
 
 <aside class="card panel">
@@ -61,17 +58,25 @@
 
   {#if !st}
     <p class="muted">Loading…</p>
-  {:else if st.connected}
-    <div class="ok">✓ Connected to Proxmox</div>
-    <div class="small muted mono">{st.url}</div>
-    {#if st.fingerprint}<div class="small faint">Certificate pinned · {st.fingerprint.split(':').slice(0, 8).join(':')}…</div>{/if}
-    <p>{st.nodes.join(', ')} · {st.guests} VMs and containers ({st.running} running)</p>
-    {#if st.error}<p class="error small">Last check: {st.error}</p>{/if}
-    <button class="left check" onclick={recheck} disabled={busy}>{busy ? 'Checking…' : 'Check again'}</button>
-    <p class="small faint">Changed permissions in Proxmox? Check again. No need to enter the token again.</p>
-    {#if error}<p class="error">{error}</p>{/if}
-    <button class="danger ghost left" onclick={disconnect}>Disconnect and forget the token</button>
   {:else}
+    {#each st.hosts as h (h.id)}
+      <div class="host">
+        <div class="row"><b class="grow">{h.nodes.join(', ') || h.url}</b>{#if !h.error}<span class="ok small">✓ Connected</span>{/if}</div>
+        <div class="small muted mono">{h.url}</div>
+        {#if h.error}<p class="error small">{h.error}</p>{:else}<div class="small muted">{h.guests} VMs and containers ({h.running} running)</div>{/if}
+        {#if h.fingerprint}<div class="small faint">Certificate pinned · {h.fingerprint.split(':').slice(0, 6).join(':')}…</div>{/if}
+        <div class="row small acts"><button class="ghost left" onclick={() => recheck(h.id)} disabled={busy}>Check again</button><button class="ghost danger left" onclick={() => forget(h.id)} disabled={busy}>Disconnect</button></div>
+      </div>
+    {/each}
+    {#if !adding}
+      {#if error}<p class="error">{error}</p>{/if}
+      {#each st.suggested as x (x.url)}<button class="wide" onclick={() => add(x.url)}>Connect {x.name}</button>{/each}
+      <button class="wide" onclick={() => add()}>Connect another Proxmox</button>
+      <p class="small faint">In a cluster? Connecting one of its servers brings in all of them.</p>
+    {/if}
+  {/if}
+  {#if st && adding}
+    {#if st.hosts.length}<h3>Another Proxmox</h3>{/if}
     <details>
       <summary>How to create a read-only token (2 minutes)</summary>
       <ol class="small">
@@ -95,7 +100,8 @@
       </div>
       {#if error}<p class="error">{error}</p>{/if}
       <button class="primary" disabled={busy || !url || !tokenId || !secret}>{busy ? 'Connecting…' : 'Connect'}</button>
-      <p class="small faint">The token is stored encrypted on this Scavenger only, and sent only to Proxmox.</p>
+      {#if st.hosts.length}<button type="button" class="ghost" onclick={() => { adding = false; error = ''; }}>Cancel</button>{/if}
+      <p class="small faint">Each Proxmox needs its own token, except that a cluster shares one. It's stored encrypted on this Scavenger only, and sent only to that Proxmox.</p>
     </form>
   {/if}
 </aside>
@@ -110,7 +116,10 @@
   ol li { margin-bottom: 6px; }
   code { font-family: var(--mono); font-size: 12px; background: var(--sidebar); padding: 1px 5px; border-radius: 4px; }
   .left { padding-left: 0; }
+  .host { border: 1px solid var(--line); border-radius: var(--r); padding: 12px 14px; margin: 10px 0; }
+  .host p { margin: 4px 0; }
+  .wide { width: 100%; padding: 10px; margin-top: 8px; }
+  h3 { margin: var(--s4) 0 0; }
   button.primary { width: 100%; padding: 10px; }
-  .ok { color: var(--positive); font-weight: 600; margin-top: var(--s4); }
-  .check { margin-top: var(--s3); padding-left: 14px; }
+  .ok { color: var(--positive); font-weight: 600; }
 </style>

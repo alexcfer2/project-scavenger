@@ -106,7 +106,17 @@ class Client:
                                         "version": (str(st.get("pveversion", "")).split("/") + [None, None])[1]}
             except (ProxmoxError, KeyError, AttributeError):
                 node_info[n["node"]] = {}
-        return {"nodes": nodes, "guests": guests, "node_networks": node_nics, "node_info": node_info}
+        return {"cluster": self.cluster(), "nodes": nodes, "guests": guests, "node_networks": node_nics,
+                "node_info": node_info}
+
+    def cluster(self) -> str | None:
+        """The cluster's name, if this server is in one."""
+        try:
+            found = self.get("/cluster/status")
+        except ProxmoxError:
+            return None
+        return next((str(x.get("name"))[:80] for x in found if isinstance(x, dict) and x.get("type") == "cluster"
+                     and x.get("name")), None)
 
     def check(self) -> dict:
         perms = self.get("/access/permissions")
@@ -115,7 +125,8 @@ class Client:
                 "The token works, but Proxmox gives it no permissions. In Datacenter → Permissions, give the "
                 "PVEAuditor role on / to the user and also to the token (with Privilege Separation, it needs both).")
         inv = self.inventory()
-        return {"nodes": len(inv["nodes"]), "guests": len(inv["guests"]),
+        return {"cluster": inv["cluster"], "names": [str(n.get("node")) for n in inv["nodes"]],
+                "nodes": len(inv["nodes"]), "guests": len(inv["guests"]),
                 "running": sum(1 for g in inv["guests"] if g.get("status") == "running")}
 
 

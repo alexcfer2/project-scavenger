@@ -21,7 +21,7 @@
     {@const c = connections[kind]}
     <button class="item" onclick={() => onopen(panel)}>
       <span class="grow"><b>{name}</b><br /><span class="small muted">{gives}</span></span>
-      <span class="small" class:ok={c && !c.error} class:warn={c?.error}>{c?.error ? 'Needs attention' : c ? (kind === 'docker' && c.count > 1 ? `✓ ${c.count} machines` : '✓ Connected') : 'Connect'} ›</span>
+      <span class="small" class:ok={c && !c.error} class:warn={c?.error}>{c?.error ? 'Needs attention' : c ? (c.count > 1 ? `✓ ${c.count} connected` : '✓ Connected') : 'Connect'} ›</span>
     </button>
   {/each}
 </aside>

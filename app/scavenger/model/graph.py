@@ -73,8 +73,9 @@ def networks_of(s: Session) -> dict[str, list[str]]:
     for eid, scopes in seen.items():
         real = [t for scope, t in scopes.items() if "/" in scope]  # networks, not systems that merely list it
         patience = MOVED if len(cards.get(eid, ())) <= 1 else QUIET
-        out[eid] = sorted(scope for scope, t in scopes.items()
-                          if eid in routers or "/" not in scope or max(real) - t <= patience)
+        now_on = [scope for scope, t in scopes.items()
+                  if eid in routers or "/" not in scope or max(real) - t <= patience]
+        out[eid] = sorted(now_on, key=lambda scope: ("/" not in scope, scope))
     return out
 
 

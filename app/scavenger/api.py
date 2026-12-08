@@ -17,10 +17,10 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from . import __version__, api_alerts, api_docker, api_health, api_nas, api_security, api_wireguard
+from . import __version__, api_alerts, api_docker, api_health, api_nas, api_proxmox, api_security, api_wireguard
 from .auth import COOKIE, Accounts, RateLimiter, SetupCode, password_problem
 from .discovery.scan import Scanner
-from .integrations import cloudflare, nas, opnsense, proxmox, tailscale
+from .integrations import cloudflare, hypervisor_sync, nas, opnsense, tailscale
 from .limits import BodyLimit
 from .model import apps as docker_apps
 from .model import board as boards
@@ -61,12 +61,6 @@ class SetupIn(BaseModel):
 class OPNsenseIn(BaseModel):
     url: str = Field(min_length=1, max_length=200)
     key: str = Field(min_length=1, max_length=256)
-    secret: str = Field(min_length=1, max_length=256)
-
-
-class ProxmoxIn(BaseModel):
-    url: str = Field(min_length=1, max_length=200)
-    token_id: str = Field(min_length=3, max_length=200)
     secret: str = Field(min_length=1, max_length=256)
 
 
@@ -183,8 +177,6 @@ def hardware(s, entity_id: str) -> dict | None:  # noqa: ANN001
         nics += [{"nic": n.get("interface"), "network": n.get("name"), "speed_mbit": n.get("speed_mbit"),
                   "link": n.get("link")} for n in st.get("networks", [])]
         return {"nics": nics, "system": st.get("system")}
-    ident = s.scalars(select(IdentifierRow).where(IdentifierRow.entity_id == entity_id, IdentifierRow.active.is_(True),
-                                                  IdentifierRow.type == "integration_id")).first()
     if box := storage.view(s, {"nodes": [{"id": entity_id}]}).get(entity_id):
         return {"system": {"model": box.get("model"), "product": "DSM", "version": box.get("version"),
                            "temperature": box.get("temperature"), "update": box.get("update")},
@@ -192,9 +184,8 @@ def hardware(s, entity_id: str) -> dict | None:  # noqa: ANN001
                           "link": "up" if p["used"] else "down"} for p in box.get("ports", [])],
                 "volumes": box.get("volumes", []), "pools": box.get("pools", []), "disks": box.get("disks", []),
                 "error": box["error"]}
-    row = s.get(Integration, "proxmox")
-    if ident and row and ident.value.startswith("pve-node/"):
-        info = (row.state or {}).get("node_info", {}).get(ident.value.split("/", 1)[1])
+    if found := hypervisor_sync.node_of(s, entity_id):
+        info = (found[0].state or {}).get("node_info", {}).get(found[1])
         return {"system": info} if info else None
     return None
 
@@ -213,13 +204,10 @@ def device_design(s, entity_id: str) -> dict | None:  # noqa: ANN001
 
 def hosted_guests(s, host_id: str) -> list[dict]:  # noqa: ANN001
     """Every VM and container Proxmox lists on this host, running or not (stopped ones aren't on the map)."""
-    ident = s.scalars(select(IdentifierRow).where(IdentifierRow.entity_id == host_id, IdentifierRow.active.is_(True),
-                                                  IdentifierRow.type == "integration_id")).first()
-    row = s.get(Integration, "proxmox")
-    if ident is None or row is None or not ident.value.startswith("pve-node/"):
+    found = hypervisor_sync.node_of(s, host_id)
+    if found is None:
         return []
-    node = ident.value.split("/", 1)[1]
-    guests = [g for g in (row.state or {}).get("guests", []) if g.get("node") == node]
+    guests = [g for g in (found[0].state or {}).get("guests", []) if g.get("node") == found[1]]
     return sorted(guests, key=lambda g: (g.get("status") != "running", str(g.get("name"))))
 
 
@@ -645,84 +633,11 @@ def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vaul
             raise HTTPException(400, status["error"])
         return status
 
-    # ---- integrations: Proxmox ---------------------------------------------------------------------
-    def proxmox_status() -> dict:
-        with sessions.begin() as s:
-            row = s.get(Integration, "proxmox")
-            graph = build_graph(s)
-            hv = next((n for n in graph["nodes"] if n["category"] == "hypervisor"), None)
-            addr = None
-            if hv:
-                ip = s.scalars(select(IdentifierRow).where(IdentifierRow.entity_id == hv["id"],
-                                                           IdentifierRow.type == "ipv4",
-                                                           IdentifierRow.active.is_(True))).first()
-                addr = f"https://{ip.value}:8006" if ip else None
-            if row is None:
-                return {"connected": False, "suggested_url": addr}
-            state = row.state or {}
-            guests = state.get("guests", [])
-            return {"connected": True, "url": row.url, "suggested_url": addr,
-                    "fingerprint": opnsense.fingerprint(row.cert_pem) if row.cert_pem else None,
-                    "nodes": state.get("nodes", []), "guests": len(guests),
-                    "running": sum(1 for g in guests if g.get("status") == "running"),
-                    "checked_at": row.checked_at, "error": row.error}
-
-    @app.get("/api/v1/integrations/proxmox", dependencies=signed_in)
-    def get_proxmox() -> dict:
-        return proxmox_status()
-
-    @app.post("/api/v1/integrations/proxmox", dependencies=signed_in)
-    def connect_proxmox(body: ProxmoxIn) -> dict:
-        if vault is None:
-            raise HTTPException(503, "Credential storage isn't available.")
-        try:
-            client = proxmox.Client(body.url, body.token_id, body.secret, transport=proxmox_transport)
-            try:
-                found = client.check()
-            finally:
-                client.close()
-        except proxmox.ProxmoxError as e:
-            raise HTTPException(400, str(e)) from e
-        if not found["nodes"]:
-            raise HTTPException(400, "The token works but can't see anything yet. Give the user and the token "
-                                     "the PVEAuditor role on / (Datacenter → Permissions).")
-        with sessions.begin() as s:
-            row = s.get(Integration, "proxmox") or Integration(kind="proxmox")
-            row.url, row.cert_pem, row.capabilities = client.url, client.cert_pem, found
-            row.secret = vault.encrypt({"token_id": body.token_id.strip(), "secret": body.secret.strip()}, "proxmox")
-            row.checked_at, row.error = now(), None
-            s.add(row)
-        scanner.trigger()  # show the VMs and containers straight away
-        return proxmox_status()
-
-    @app.post("/api/v1/integrations/proxmox/check", dependencies=signed_in)
-    def recheck_proxmox() -> dict:
-        """Check again with the stored token (after fixing permissions in Proxmox)."""
-        with sessions.begin() as s:
-            row = s.get(Integration, "proxmox")
-            if row is None or vault is None:
-                raise HTTPException(404, "Proxmox isn't connected.")
-            cred = vault.decrypt(row.secret, "proxmox")
-            try:
-                client = proxmox.Client(row.url, cred["token_id"], cred["secret"], cert_pem=row.cert_pem,
-                                        transport=proxmox_transport)
-                try:
-                    row.capabilities = client.check()
-                finally:
-                    client.close()
-                row.error = None
-            except proxmox.ProxmoxError as e:
-                row.error = str(e)
-            row.checked_at = now()
-        scanner.trigger()
-        status = proxmox_status()
-        if status.get("error"):
-            raise HTTPException(400, status["error"])
-        return status
-
+    # ---- integrations with their own files ----------------------------------------------------------
     api_alerts.add_routes(app, scanner, signed_in, secure, client)
     api_docker.add_routes(app, scanner, signed_in, docker_transport)
     api_health.add_routes(app, scanner, signed_in, monitor)
+    api_proxmox.add_routes(app, scanner, signed_in, vault, proxmox_transport)
     api_nas.add_routes(app, scanner, signed_in, vault, nas_reader)
     api_wireguard.add_routes(app, scanner, signed_in, vault, wireguard_transport)
 
@@ -882,14 +797,6 @@ def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vaul
                 raise HTTPException(404, "Cloudflare doesn't list that.")
             row.state = {**state, "leads_to": {**state.get("leads_to", {}), door_id: home_device(s, body.entity_id)}}
         return cloudflare_status()
-
-    @app.delete("/api/v1/integrations/proxmox", dependencies=signed_in)
-    def disconnect_proxmox() -> dict:
-        with sessions.begin() as s:
-            row = s.get(Integration, "proxmox")
-            if row:
-                s.delete(row)
-        return {"connected": False}
 
     @app.delete("/api/v1/integrations/opnsense", dependencies=signed_in)
     def disconnect_opnsense() -> dict:
