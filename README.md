@@ -79,8 +79,8 @@ Planned: UniFi, pfSense, TrueNAS, Unraid and other hypervisors.
 ## Is it safe?
 
 - **It only looks.** No password guessing, no attacks, no changes.
-- **Nothing leaves your home** unless you switch on something that needs to, like Cloudflare, and it says so first. No
-  accounts, no tracking.
+- **Nothing leaves your home** unless you switch on something that needs to, like Cloudflare, and it says so first. The
+  app has no accounts and never tracks you.
 - **It's gentle.** Built not to set off intrusion detectors such as CrowdSec: [what it sends](docs/NETWORK-SAFETY.md).
 - **Keys are encrypted,** and it asks for the weakest that will do: [what each one gives](docs/ACCESS.md).
 - **Keep it at home.** Don't put Scavenger itself on the internet. Reach it from outside with a VPN.
