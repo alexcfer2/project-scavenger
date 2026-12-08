@@ -8,10 +8,14 @@
 Scavenger finds everything on your network, draws how it's connected, and tells you in plain language what deserves your
 attention. It's free, open source, runs on your own machine, and only ever looks: it can't change anything.
 
+**[Try the live demo](https://scavenger.brazuca.work/demo/)** · [Website](https://scavenger.brazuca.work) · [Install](#install)
+
+<a href="https://scavenger.brazuca.work/demo/">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/map-dark.png">
   <img src="docs/images/map-light.png" alt="A map of a home network: the internet, a router, and three networks of devices, beside a list of things worth attention">
 </picture>
+</a>
 
 <sub>A made-up home. Every picture here is of invented devices.</sub>
 
