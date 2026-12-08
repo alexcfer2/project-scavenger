@@ -146,3 +146,5 @@ After MVP: router/SNMP/Docker/HA integrations, notifications, community features
 | D19 | Drawing board | The design is edited by hand on a canvas: add things Scavenger can't see (a switch), draw empty networks/VLANs, drag devices between them, connect and remove. Saved as one design version. Drawn cables are recorded, not checked (2026-12-07) |
 | D20 | Wi-Fi | Without a Wi-Fi controller to ask: in a network whose one access point has a cable drawn, devices with no cable are assumed to be on its Wi-Fi, and labelled as assumed. Each Wi-Fi is its own box in the network (VLAN) it belongs to, so one access point can later feed several (2026-12-07) |
 | D21 | More systems | Order: Docker, NAS (Synology first), then UniFi, WireGuard, pfSense and other routers, other hypervisors (2026-12-07) |
+| D22 | Feedback | GitHub forms only, linked from the app (2026-12-08; settles D15) |
+| D23 | Website | https://scavenger.brazuca.work: a homepage and a live demo, static files only (the real app on saved answers about a made-up home), in `web/site`. Same look as the brazuca.work family's other sites (2026-12-08) |
