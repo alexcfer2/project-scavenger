@@ -12,4 +12,3 @@ __pycache__/
 web/node_modules/
 web/dist/
 app/scavenger/web/
-web/site-dist/

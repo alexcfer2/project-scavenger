@@ -1,9 +1,8 @@
-"""What Scavenger answers about the made-up home (demo.py), saved for the demo on the website.
+"""What Scavenger answers about the made-up home (demo.py), saved for a demo that runs without a server.
 
     docker run --rm --tmpfs /data:uid=10001 -v "$PWD/tools/demo:/demo:ro" scavenger:latest \
-        python /demo/capture.py > web/site/demo/fixtures.json
+        python /demo/capture.py > fixtures.json
 
-Run it again whenever the API's answers change shape.
 """
 
 import datetime as dt

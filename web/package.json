@@ -6,8 +6,7 @@
   "license": "AGPL-3.0-only",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
-    "site": "vite build -c vite.site.config.js && cp public/icon.svg public/apple-touch-icon.png site-dist/"
+    "build": "vite build"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^5.0.0",
