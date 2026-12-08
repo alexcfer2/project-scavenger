@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -53,8 +53,33 @@ def display_name(s: Session, entity_id: str, label: str | None) -> str:
     return tidy(ident.value) if ident else "Unknown device"
 
 
+MOVED = timedelta(hours=2, minutes=30)  # a couple of scans
+QUIET = timedelta(days=1)
+
+
+def networks_of(s: Session) -> dict[str, list[str]]:
+    """The networks each device is on now. Finding one somewhere new says it left the old place, once it hasn't been
+    seen there for a couple of scans; one with several network cards gets a day, as one of them may just be quiet."""
+    seen: dict[str, dict[str, datetime]] = {}
+    for f in s.scalars(select(Fact).where(Fact.kind == "host_seen", Fact.open.is_(True))):
+        scopes = seen.setdefault(f.entity_id, {})
+        scopes[f.scope] = max(f.last_seen, scopes.get(f.scope, f.last_seen))
+    cards: dict[str, set[str]] = {}
+    for r in s.scalars(select(IdentifierRow).where(IdentifierRow.type == "mac", IdentifierRow.active.is_(True))):
+        cards.setdefault(r.entity_id, set()).add(r.value)
+    routers = {f.entity_id for f in s.scalars(select(Fact).where(Fact.kind == "route", Fact.open.is_(True)))
+               if f.value.get("role") == "gateway"}  # on every network, however rarely it's noticed there
+    out = {}
+    for eid, scopes in seen.items():
+        real = [t for scope, t in scopes.items() if "/" in scope]  # networks, not systems that merely list it
+        patience = MOVED if len(cards.get(eid, ())) <= 1 else QUIET
+        out[eid] = sorted(scope for scope, t in scopes.items()
+                          if eid in routers or "/" not in scope or max(real) - t <= patience)
+    return out
+
+
 def build_graph(s: Session, at: datetime | None = None) -> dict:
-    nodes = []
+    nodes, networks = [], networks_of(s)
     for ent in live_entities(s):
         apply_classification(s, ent.id)
         p = presence(s, ent.id, at)
@@ -65,8 +90,7 @@ def build_graph(s: Session, at: datetime | None = None) -> dict:
             "product": (found := product(s, ent.id)) and found[0],
             "web_url": (links := web_links(s, ent.id)) and links[0]["url"] or None,
             "gateway": "gateway" in signature(s, ent.id)["roles"],
-            "networks": sorted({f.scope for f in s.scalars(select(Fact).where(
-                Fact.entity_id == ent.id, Fact.kind == "host_seen", Fact.open.is_(True))).all()}),
+            "networks": networks.get(ent.id, []),
         })
     live = {n["id"] for n in nodes}
     names = {n["id"]: n["name"] for n in nodes}
