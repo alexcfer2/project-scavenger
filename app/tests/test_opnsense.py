@@ -270,6 +270,7 @@ def test_router_sync_adds_vlans_devices_and_the_internet_link(tmp_path):
         assert (lan["nic"], lan["speed_mbit"]) == ("igc1", 100)
         rules = [i["rule"] for i in insights(s, g, limit=10)]
         assert "cgnat" in rules and "one-network" not in rules
+        assert s.get(Integration, "opnsense").state["best_mbit"]["igc1"] == 100
         assert "slow-link" in rules  # the LAN link negotiated 100 Mbit/s
         from scavenger.model.store import Integration as I
         assert s.get(I, "opnsense").state["system"] == {"product": "OPNsense", "version": "25.1.2",
@@ -337,3 +338,19 @@ def test_old_duplicates_of_the_router_are_folded_into_it(tmp_path):
         nodes = build_graph(s)["nodes"]
         assert not [n for n in nodes if n["name"] == "10.30.0.1"]
         assert len([n for n in nodes if n["gateway"]]) == 1
+
+
+def test_slow_router_links_say_which_cable_and_whether_it_got_worse():
+    from scavenger.model.insights import _slow_links
+
+    def net(name, nic, mbit, vlan=None, link="up"):
+        return {"name": name, "interface": nic, "speed_mbit": mbit, "vlan": vlan, "link": link}
+    assert _slow_links({}) == [] and _slow_links({"networks": [net("LAN", "igc1", 1000)]}) == []
+    assert _slow_links({"networks": [net("LAN", "igc1", 100, link="down")]}) == []
+    one = _slow_links({"networks": [net("LAN", "igc1", 100), net("IOT", "vlan01", 100, 30)]})[0]
+    assert one.title == "Your router's link to LAN runs at 100 Mbit/s" and "port igc1" in one.explanation
+    two = _slow_links({"networks": [net("LAN", "igc1", 100), net("LAB", "igc3", 1000)],
+                       "best_mbit": {"igc1": 100, "igc3": 2500}})[0]
+    assert two.title == "Your router's links to LAN and LAB are slow" and two.dismiss != one.dismiss
+    assert "LAN: 100 Mbit/s. LAB: 1 Gbit/s (was 2.5 Gbit/s)." in two.explanation
+    assert len(_slow_links({"networks": [net("IOT", "vlan01", 100, 30)]})) == 1

@@ -363,7 +363,7 @@ def create_app(scanner: Scanner, setup: SetupCode, web_dir: Path = WEB_DIR, vaul
             for st in steps:
                 if st["id"] == "design":
                     st["available"] = True
-            return {"summary": summary, "insights": insights(s, graph), "next_steps": steps, "graph": graph,
+            return {"summary": summary, "insights": insights(s, graph, limit=50), "next_steps": steps, "graph": graph,
                     "scan": scan_status(), "design": design,
                     "nics": network_ports(s, graph),
                     "drawn": d and boards.drawn(s, graph, summary["network_details"], d.data or {}),

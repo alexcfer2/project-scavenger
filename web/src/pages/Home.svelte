@@ -30,6 +30,7 @@
   let error = $state('');
   let selected = $state(null);
   let focus = $state(null); // the insight whose devices are highlighted
+  let allNoticed = $state(false); // not only the first few insights
   let menu = $state(false);
   let panel = $state(null); // e.g. 'connect-router'
   let dockerFor = $state(null); // the machine whose Docker is being connected
@@ -234,7 +235,7 @@
           {/if}
           <h3>What we noticed</h3>
           <div class="list">
-            {#each home.insights as i (i.rule)}
+            {#each allNoticed ? home.insights : home.insights.slice(0, 5) as i (i.rule)}
               <button class="insight card {i.level}" class:on={focus === i} onclick={() => toggleInsight(i)}>
                 <span class="dot"></span>
                 <span class="body">
@@ -247,6 +248,7 @@
               <p class="muted">Nothing worth your attention right now.</p>
             {/each}
           </div>
+          {#if home.insights.length > 5}<button class="ghost small hide" onclick={() => (allNoticed = !allNoticed)}>{allNoticed ? 'Show fewer' : `Show ${home.insights.length - 5} more`}</button>{/if}
           {#if home.dismissed}<button class="ghost small hide" onclick={unhide}>Show what I've hidden</button>{/if}
 
           <h3>Next steps</h3>

@@ -209,10 +209,39 @@ def _public_insights(s: Session, graph: dict) -> list[Insight]:
     return out
 
 
+def _slow_links(state: dict) -> list[Insight]:
+    best = state.get("best_mbit") or {}
+
+    def was(n: dict) -> int:
+        return best.get(n["interface"], 0)
+    slow = [n for n in state.get("networks", []) if n.get("speed_mbit") and n.get("link") == "up"
+            and n["speed_mbit"] < max(1000, was(n))]
+    slow = [n for n in slow if not n.get("vlan")] or slow  # a VLAN is as slow as the cable it shares
+    if not slow:
+        return []
+
+    def speed(mbit: int) -> str:
+        return f"{mbit / 1000:g} Gbit/s" if mbit >= 1000 else f"{mbit} Mbit/s"
+    names = [n["name"] for n in slow]
+    if len(slow) == 1:
+        title = f"Your router's link to {names[0]} runs at {speed(slow[0]['speed_mbit'])}"
+    else:
+        title = f"Your router's links to {', '.join(names[:-1])} and {names[-1]} are slow"
+    each = ". ".join(f"{n['name']}: {speed(n['speed_mbit'])}"
+                     + (f" (was {speed(was(n))})" if was(n) > n["speed_mbit"] else "") for n in slow)
+    where = ", port ".join(n["interface"] for n in slow if not n.get("vlan"))
+    return [Insight("slow-link", "worth_a_look", title,
+                    f"{each}. Usually a worn or loose cable, or a slow port at the other end. Start with the cable "
+                    f"at the router itself{f' (port {where})' if where else ''}. The whole network shares it.",
+                    [], dismiss=about(*(f"{n['interface']} {n['speed_mbit']}" for n in slow)))]
+
+
 def insights(s: Session, graph: dict, limit: int = 5) -> list[dict]:
     nodes = {n["id"]: n for n in graph["nodes"] if n["presence"] in ("present", "stale")}
     ports, segs = _ports(s), _segments(s)
     out: list[Insight] = _public_insights(s, graph)  # first: what the whole internet can see matters most
+
+    out += _slow_links(router_state(s))
 
     from . import health
     tracking = s.get(Setting, "health")
@@ -318,15 +347,6 @@ def insights(s: Session, graph: dict, limit: int = 5) -> list[dict]:
     if wan.get("online") is False:
         out.append(Insight("internet-offline", "action", "Your internet connection is down",
                            "Your router reports its internet gateway as offline.", []))
-    slow = [n for n in router_state(s).get("networks", [])
-            if n.get("speed_mbit") and n["speed_mbit"] < 1000 and n.get("link") == "up"]
-    if slow:
-        n = slow[0]
-        out.append(Insight("slow-link", "worth_a_look",
-                           f"Your router's link to {n['name']} runs at {n['speed_mbit']} Mbit/s",
-                           "Most homelab links run at 1 Gbit/s or faster. 100 Mbit/s usually means a worn cable, a "
-                           "loose or damaged connector, or a slow switch port on the way. Everything on that network "
-                           "shares this link.", []))
     from . import remote
     tailnet = remote.view(s, graph, summary["network_details"])
     if soon := remote.expiring(tailnet):

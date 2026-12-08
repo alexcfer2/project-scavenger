@@ -165,7 +165,11 @@ def sync(engine: Engine, vault: Vault, run: str, local_scopes: dict[str, str], t
             engine.record_coverage(run, netw.scope, "opnsense-arp", "ok", ["presence", "mac"], t)
     with engine.sessions.begin() as s:
         row = s.get(Integration, "opnsense")
-        row.state = {"networks": [n.__dict__ for n in result.networks], "wan": result.wan,
+        best = dict((row.state or {}).get("best_mbit") or {})  # the fastest each port has run, to notice a drop
+        for n in result.networks:
+            if n.speed_mbit and n.link == "up":
+                best[n.interface] = max(best.get(n.interface, 0), n.speed_mbit)
+        row.state = {"best_mbit": best, "networks": [n.__dict__ for n in result.networks], "wan": result.wan,
                      "system": hardware,
                      "tailscale": any(str(i.get("device", "")).startswith("tailscale") for i in interfaces),
                      "synced_at": t.isoformat()}
