@@ -9,6 +9,12 @@
       },
       "devices": {
         "default": "mdi:lan"
+      },
+      "internet_download": {
+        "default": "mdi:download"
+      },
+      "internet_upload": {
+        "default": "mdi:upload"
       }
     },
     "event": {

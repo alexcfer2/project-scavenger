@@ -25,7 +25,7 @@
     try { onchange(await fn()); } catch (e) { error = e.message; }
     busy = '';
   }
-  const set = (body) => run('set', () => api('/health', { method: 'PATCH', body }));
+  const set = (body) => run('set', () => api('/health', { method: 'PATCH', body: { ...body, offset: -new Date().getTimezoneOffset() } }));
   const test = () => run('device', () => testSpeed((w, m) => { doing = w; live = m; }));
   const internet = () => run('internet', () => api('/speed/internet', { method: 'POST' }));
 </script>

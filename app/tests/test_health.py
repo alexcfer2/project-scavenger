@@ -192,3 +192,9 @@ def test_phones_nap(env):
     with env.sc.engine.sessions() as s:
         got = health.view(s, {"nodes": [{"id": env.pve, "name": "x", "category": "phone"}]})[env.pve]
     assert got["state"] == "good" and look(env, env.pve)["state"] == "poor"
+
+
+def test_night_is_yours_not_the_servers(env):
+    env.patch("/api/v1/health", json={"daily": True, "offset": 480})
+    assert abs((env.m.local() - now()) - dt.timedelta(hours=8)) < dt.timedelta(seconds=5)
+    assert env.patch("/api/v1/health", json={"offset": 5000}).status_code == 422

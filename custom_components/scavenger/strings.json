@@ -47,6 +47,12 @@
       "devices": {
         "name": "Devices",
         "unit_of_measurement": "devices"
+      },
+      "internet_download": {
+        "name": "Internet download"
+      },
+      "internet_upload": {
+        "name": "Internet upload"
       }
     },
     "event": {

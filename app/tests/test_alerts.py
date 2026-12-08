@@ -9,7 +9,7 @@ import pytest
 
 from scavenger import monitor as mon
 from scavenger.model import health
-from scavenger.model.store import ApiKey, PingBucket, now
+from scavenger.model.store import ApiKey, PingBucket, SpeedTest, now
 from tests.test_design import env  # noqa: F401
 
 
@@ -39,7 +39,7 @@ def test_a_key_reads_alerts_and_nothing_else(c):
     c.cookies.clear()
     r = read(c, k)
     assert r.status_code == 200
-    assert set(r.json()) == {"version", "devices", "checked_at", "design", "differences", "alerts"}
+    assert set(r.json()) == {"version", "devices", "checked_at", "design", "differences", "alerts", "internet"}
     for path in ("home", "graph", "keys", "design", "security"):
         assert c.get(f"/api/v1/{path}", headers={"Authorization": f"Bearer {k}"}).status_code == 401
     assert read(c, "wrong").status_code == 401 and c.get("/api/v1/alerts").status_code == 401
@@ -109,3 +109,13 @@ def test_everything_going_quiet_at_once_is_not_everything_missing(c):
     pings(c, "d3", False)
     with c.sc.engine.sessions() as s:
         assert health.quiet(s, {"nodes": nodes}) == set()
+
+
+def test_the_latest_internet_speed(c):
+    k = key(c)
+    assert read(c, k).json()["internet"] is None
+    with c.sc.engine.sessions.begin() as s:
+        for hours, down in ((30, 10.0), (2, 90.5), (50, 20.0)):
+            s.add(SpeedTest(kind="internet", at=now() - dt.timedelta(hours=hours), down=down, up=5.0, ping=1.0))
+        s.add(SpeedTest(kind="device", at=now(), down=999.0, up=1.0, ping=1.0))
+    assert read(c, k).json()["internet"]["down"] == 90.5

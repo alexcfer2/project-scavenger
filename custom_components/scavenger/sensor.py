@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from homeassistant.components.sensor import SensorEntity, SensorStateClass
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
+from homeassistant.const import UnitOfDataRate
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
@@ -14,7 +15,8 @@ MOST = 20
 
 async def async_setup_entry(hass: HomeAssistant, entry: ScavengerEntry, async_add_entities: AddConfigEntryEntitiesCallback) -> None:
     c = entry.runtime_data
-    async_add_entities([ListSensor(c, "differences"), ListSensor(c, "alerts"), Devices(c, "devices")])
+    async_add_entities([ListSensor(c, "differences"), ListSensor(c, "alerts"), Devices(c, "devices"),
+                        InternetSpeed(c, "internet_download", "down"), InternetSpeed(c, "internet_upload", "up")])
 
 
 class ListSensor(ScavengerEntity, SensorEntity):
@@ -40,3 +42,24 @@ class Devices(ScavengerEntity, SensorEntity):
     @property
     def native_value(self) -> int | None:
         return self.coordinator.data.get("devices")
+
+
+class InternetSpeed(ScavengerEntity, SensorEntity):
+    """The latest of Scavenger's internet tests."""
+
+    _attr_device_class = SensorDeviceClass.DATA_RATE
+    _attr_native_unit_of_measurement = UnitOfDataRate.MEGABITS_PER_SECOND
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 0
+
+    def __init__(self, coordinator, key: str, part: str) -> None:
+        super().__init__(coordinator, key)
+        self.part = part
+
+    @property
+    def native_value(self) -> float | None:
+        return (self.coordinator.data.get("internet") or {}).get(self.part)
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        return {"tested": (self.coordinator.data.get("internet") or {}).get("at")}

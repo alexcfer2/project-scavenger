@@ -3,6 +3,11 @@
 Scavenger reads this file from GitHub when you ask it to check for updates, so keep the format: newest first, one
 `## version - date` heading each, and plain one-line bullets.
 
+## 0.12.1 - 2026-12-08
+
+- Home Assistant shows your internet speed, from Scavenger's nightly test
+- The nightly speed test now runs at night where you are
+
 ## 0.12.0 - 2026-12-08
 
 - Home Assistant: differences from your design and alerts, on your dashboards and phone

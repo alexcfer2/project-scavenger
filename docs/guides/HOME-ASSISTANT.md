@@ -18,6 +18,7 @@ Give Scavenger a fixed address in your router first: Home Assistant looks for it
 | **Differences from design** | How many, with the list in its `items` attribute |
 | **Things to look at** | The same as "What we noticed" in Scavenger |
 | **Devices** | How many are on your network |
+| **Internet download** and **upload** | Scavenger's latest test. Switch on nightly tests in Scavenger → Health |
 | **Change** | The latest change, in the logbook |
 
 It looks every five minutes. Scavenger itself scans hourly, so a new device can take an hour to show up. With **ping tracking** on (Scavenger →
@@ -51,5 +52,5 @@ content: >
 
 ## Is it safe?
 
-The code can only read differences and alerts, not your map or connections. Scavenger gets no access to Home Assistant. Remove the code in Scavenger
+The code can only read what's in the table above, not your map or connections. Scavenger gets no access to Home Assistant. Remove the code in Scavenger
 and it stops working at once.

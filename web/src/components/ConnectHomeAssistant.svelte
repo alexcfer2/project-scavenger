@@ -49,7 +49,7 @@
       <p class="small muted">Shown only now. Home Assistant will look for Scavenger at {made.address}, so that address should stay the same.</p>
     {:else}<button class="primary wide" onclick={make} disabled={busy}>Create a code</button>{/if}
     {#if error}<p class="error">{error}</p>{/if}
-    <p class="small faint">The code can only read differences and alerts. It can't see your map or connections, and Scavenger gets no access to Home Assistant.</p>
+    <p class="small faint">The code can only read differences, alerts and your internet speed. It can't see your map or connections, and Scavenger gets no access to Home Assistant.</p>
   {/if}
 </aside>
 

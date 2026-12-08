@@ -87,7 +87,7 @@ class Monitor:
             row = s.get(Setting, KEY)
             return {"ping": False, "daily": False} | (dict(row.value) if row else {})
 
-    def set(self, **changes: bool) -> None:
+    def set(self, **changes: bool | int) -> None:
         with self.sessions.begin() as s:
             row = s.get(Setting, KEY)
             if row is None:
@@ -243,11 +243,17 @@ class Monitor:
         while True:
             await asyncio.sleep(random.uniform(600, 1500))
             try:
-                if not self.due(datetime.now().astimezone()):
-                    continue
-                await self.internet()
-            except MonitorError as e:
+                if self.due(self.local()):
+                    await self.internet()
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:  # noqa: BLE001  one bad night must not end them all
                 log.warning("nightly speed test: %s", e)
+
+    def local(self) -> datetime:
+        """The time where you are, as your browser told us: the container's own clock is usually on UTC."""
+        offset = self.settings().get("offset")
+        return now() + timedelta(minutes=offset) if isinstance(offset, int) else datetime.now().astimezone()
 
     def due(self, local: datetime) -> bool:
         if not self.settings()["daily"] or not 3 <= local.hour < 5:

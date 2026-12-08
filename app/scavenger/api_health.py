@@ -27,6 +27,7 @@ Mbit = Field(ge=0, le=200000, allow_inf_nan=False)
 class HealthPatch(BaseModel):
     ping: bool | None = None
     daily: bool | None = None
+    offset: int | None = Field(default=None, ge=-840, le=840)  # your clock, in minutes ahead of UTC
 
 
 class WhoIn(BaseModel):

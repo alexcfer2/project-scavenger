@@ -1,4 +1,4 @@
-"""For Home Assistant: what's different from the design, and what's worth a look. Nothing else.
+"""For Home Assistant: what's different from the design, what's worth a look, and the internet speed. Nothing else.
 
 Read with a key that can only read this. Only a hash of it is stored. It's handed over once, inside a code that also
 says where Scavenger is and which certificate to expect, so the two can trust each other without anyone
@@ -23,7 +23,7 @@ from .discovery.scan import Scanner
 from .model import design as designs
 from .model.graph import build_graph
 from .model.insights import insights, summarise
-from .model.store import ApiKey, now
+from .model.store import ApiKey, SpeedTest, now
 
 NEWS = ("missing", "unexpected", "misplaced", "rule")  # not your own plans, nor what couldn't be checked
 MAX_KEYS = 10
@@ -45,7 +45,11 @@ def news(s, scan: dict) -> dict:  # noqa: ANN001
     noticed = [i for i in insights(s, graph, limit=50) if i["level"] in ("action", "worth_a_look")]
     if d:  # the design already says what's missing or new
         noticed = [i for i in noticed if i["rule"] not in ("health-off", "new-devices")]
-    return {"version": __version__, "devices": summary["devices"], "checked_at": scan.get("last_finished"),
+    tests = select(SpeedTest).where(SpeedTest.kind == "internet").order_by(SpeedTest.at.desc()).limit(1)
+    test = s.scalars(tests).first()
+    return {"version": __version__,
+            "internet": {"down": test.down, "up": test.up, "at": test.at} if test else None,
+            "devices": summary["devices"], "checked_at": scan.get("last_finished"),
             "design": d is not None,
             "differences": [{"key": f["key"], "kind": f["state"], "title": f["title"], "explanation": f["explanation"]}
                             for f in found if f["state"] in NEWS],
